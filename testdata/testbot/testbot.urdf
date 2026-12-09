@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<robot name="testbot">
+  <material name="grey"><color rgba="0.6 0.62 0.65 1"/></material>
+  <material name="orange"><color rgba="0.95 0.5 0.1 1"/></material>
+  <link name="base_link">
+    <visual><geometry><mesh filename="package://testbot/meshes/Base.STL" scale="0.001 0.001 0.001"/></geometry><material name="grey"/></visual>
+    <inertial><mass value="5"/><origin xyz="0 0 0.05"/><inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.016"/></inertial>
+  </link>
+  <link name="link1">
+    <visual><geometry><mesh filename="package://testbot/meshes/link1.stl"/></geometry><material name="orange"/></visual>
+    <inertial><mass value="3"/><origin xyz="0 0 0.1"/><inertia ixx="0.0127" ixy="0" ixz="0" iyy="0.0127" iyz="0" izz="0.0054"/></inertial>
+  </link>
+  <link name="link2">
+    <visual><geometry><mesh filename="package://testbot/meshes/link2.obj"/></geometry><material name="orange"/></visual>
+    <inertial><mass value="2"/><origin xyz="0.175 0 0"/><inertia ixx="0.0016" ixy="0" ixz="0" iyy="0.021" iyz="0" izz="0.021"/></inertial>
+  </link>
+  <link name="link3">
+    <visual><geometry><mesh filename="package://testbot/meshes/link3.stl"/></geometry><material name="orange"/></visual>
+  </link>
+  <link name="tool0">
+    <visual><origin xyz="0.02 0 0" rpy="0 1.5708 0"/><geometry><cylinder radius="0.03" length="0.04"/></geometry><material><color rgba="0.2 0.2 0.22 1"/></material></visual>
+  </link>
+  <joint name="joint_1" type="revolute"><parent link="base_link"/><child link="link1"/><origin xyz="0 0 0.1"/><axis xyz="0 0 1"/><limit lower="-3.0" upper="3.0" effort="60" velocity="2.5"/></joint>
+  <joint name="joint_2" type="revolute"><parent link="link1"/><child link="link2"/><origin xyz="0 0 0.2"/><axis xyz="0 -1 0"/><limit lower="-1.6" upper="1.6" effort="60" velocity="2.5"/><dynamics damping="0.5" friction="0.2"/></joint>
+  <joint name="joint_3" type="continuous"><parent link="link2"/><child link="link3"/><origin xyz="0.35 0 0"/><axis xyz="0 -1 0"/><limit effort="30" velocity="3"/></joint>
+  <joint name="tool_joint" type="fixed"><parent link="link3"/><child link="tool0"/><origin xyz="0.30 0 0"/></joint>
+</robot>
