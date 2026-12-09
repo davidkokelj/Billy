@@ -115,6 +115,48 @@
       const mr = await App.Urdf.importFiles([new File([txt], 'a.urdf')]);
       check('Reports missing meshes', mr.report.missing.length === 4);
     }
+    // inverse kinematics and robot programs
+    {
+      const K = App.Kin, PR = App.Program, V = App.V, D = App.D;
+      for (const id of App.Library.ids()) {
+        const rb = RB.create(App.Library.get(id)), s = new App.Sim.Sim(rb, App.Sim.defaults(rb), 0);
+        const lo = s.cfg.map(c => c.minDeg * D), hi = s.cfg.map(c => c.maxDeg * D);
+        const qT = rb.home.map((x, i) => x + 0.15 * Math.sin(i + 1)), T = K.tcp(rb, qT);
+        const ik = K.ik(rb, { p: T.p, R: T.R }, rb.home, { lo, hi }), T2 = ik.ok && K.tcp(rb, ik.q);
+        check(`${id}: IK round trip`, ik.ok && V.len(V.sub(T2.p, T.p)) < 1e-6 && K.rotAngle(T2.R, T.R) < 1e-5, ik.ok ? `${(V.len(V.sub(T2.p, T.p)) * 1e6).toFixed(3)} µm` : 'no solution');
+        const H = K.tcp(rb, rb.home), sc = Math.min(1, rb.reach / 0.6);
+        const at = d => { const r = K.ik(rb, { p: V.add(H.p, d.map(x => x * sc)), R: H.R }, rb.home, { lo, hi }); return r.ok ? r.q.map(x => x * R2D) : null; };
+        const a = at([0, -0.1, -0.08]), b = at([0, 0.1, -0.08]), c = at([-0.1, 0, -0.08]);
+        if (!(a && b && c)) { check(`${id}: demo positions reachable`, false); continue; }
+        const tcpD = q => K.tcp(rb, q.map(x => x * D)).p;
+        const L = PR.plan(s, 'MOVL', a, b, 100);
+        let dl = 0, vmax = 0;
+        if (L.traj) {
+          const A = tcpD(a), u = V.nrm(V.sub(tcpD(b), A)), N = 400;
+          for (let i = 0; i <= N; i++) {
+            const p = tcpD(L.traj.eval(L.traj.T * i / N).q), w = V.sub(p, A);
+            dl = Math.max(dl, V.len(V.sub(w, V.mul(u, V.dot(w, u)))));
+            if (i) vmax = Math.max(vmax, V.len(V.sub(p, tcpD(L.traj.eval(L.traj.T * (i - 1) / N).q))) / (L.traj.T / N));
+          }
+        }
+        check(`${id}: MOVL straight, speed V`, L.traj && dl < 1e-5 && (L.traj.limited || Math.abs(vmax * 1000 - 100) < 1), L.error || `dev ${(dl * 1e3).toFixed(4)} mm, ${(vmax * 1000).toFixed(1)} mm/s`);
+        const C = PR.plan(s, 'MOVC', b, a, 100, c), cc = K.circle3(tcpD(b), tcpD(c), tcpD(a));
+        let dc = 0;
+        if (C.traj) for (let i = 0; i <= 200; i++) dc = Math.max(dc, Math.abs(V.len(V.sub(tcpD(C.traj.eval(C.traj.T * i / 200).q), cc.c)) - cc.r));
+        check(`${id}: MOVC on the circle`, C.traj && dc < 1e-5, C.error || `dev ${(dc * 1e3).toFixed(4)} mm`);
+        // run a short job through the simulation and check that it ends at the taught position
+        const runner = new PR.Runner(); runner.attach(s);
+        runner.setProgram({ name: 'T', robotId: rb.id, src: 'MOVJ P001 VJ=50.00\nMOVL P002 V=200.0\nTIMER T=0.20\nEND\n', pos: { P001: a, P002: b } });
+        s.start(); const e = runner.run(false);
+        for (let i = 0; i < 20000 && runner.state === 'run'; i++) s.tick();
+        ticks(s, 1500);
+        const err = Math.max(...b.map((x, k) => Math.abs(s.q[k] * R2D - x)));
+        check(`${id}: job runs to the end`, !e && runner.state === 'end' && err < 0.05 && !s.alarms.some(x => x.sev === 'ALARM'), e || `${runner.state}, final error ${err.toFixed(3)}°`);
+      }
+      const P = { P001: [0, 0, 0, 0, -90, 0] }, perr = src => PR.parse(src, P).errors.map(x => x.line);
+      check('Parser: syntax, labels, MOVC groups', perr('MOVJ P001 VJ=200') + '' === '0' && perr('MOVC P001 V=10\nMOVC P001 V=10') + '' === '0'
+        && perr('JUMP *X\nFOO\nMOVL P009 V=10') + '' === '0,1,2' && perr("*A\n' c\nMOVJ P001 VJ=10.00\nTIMER T=1\nJUMP *A\nEND") + '' === '');
+    }
     const failed = results.filter(r => !r.ok);
     return { passed: results.length - failed.length, failed: failed.length, results };
   };

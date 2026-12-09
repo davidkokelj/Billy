@@ -5,7 +5,7 @@
   const D = Math.PI / 180;
   App.D = D;
   App.R2D = 180 / Math.PI;
-  App.VERSION = '0.2.0';
+  App.VERSION = '0.3.0';
   App.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   // ---------- 3-vectors ----------

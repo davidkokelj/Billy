@@ -129,6 +129,16 @@ void main(){
       this.home(false);
     }
     setPose(q) { this.q = Array.from(q); this.T = App.Robot.fk(this.rb, this.q); this.dirty = true; }
+    // TCP trail: array of world points [m] (oldest first) or null
+    setTrail(pts) {
+      const gl = this.gl;
+      if (!pts || pts.length < 2) { this.trailN = 0; this.dirty = true; return; }
+      const n = pts.length, d = new Float32Array(n * 7);
+      pts.forEach((p, i) => { const a = 0.15 + 0.85 * i / (n - 1); d.set([p[0], p[1], p[2], 0.85, 0.33, 0.12, a], i * 7); });
+      if (!this.trailBuf) this.trailBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.trailBuf); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
+      this.trailN = n; this.dirty = true;
+    }
     setSelected(k) { if (this.sel !== k) { this.sel = k; this.dirty = true; } }
 
     buildGrid() {
@@ -268,6 +278,15 @@ void main(){
         gl.uniform4fv(P.u.uTint, own >= 0 && own === this.sel ? SEL_TINT : own >= 0 && own === this.hover ? HOV_TINT : NO_TINT);
         gl.uniformMatrix3fv(P.u.uN, false, nrm3(this.T[i].R));
       });
+      if (this.trailN > 1) {
+        const L = this.lprog; gl.useProgram(L.p); gl.uniformMatrix4fv(L.u.uVP, false, k.vp);
+        gl.enable(gl.BLEND); gl.depthMask(false);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.trailBuf);
+        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+        gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+        gl.drawArrays(gl.LINE_STRIP, 0, this.trailN);
+        gl.depthMask(true);
+      }
       this.drawOverlay();
     }
     drawParts(modelOf, perPart) {

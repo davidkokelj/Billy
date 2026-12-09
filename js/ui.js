@@ -50,7 +50,7 @@
     return null;
   }
 
-  const ui = { sel: 0, user: 'OPERATOR', draft: null, raw: null, tab: 'trend' };
+  const ui = { sel: 0, user: 'OPERATOR', draft: null, raw: null, collapsed: [] };
   App.UI = ui;
   const isEng = () => ui.user === 'ENGINEER';
   const sim = () => App.state.sim;
@@ -80,6 +80,7 @@
   function closeModal(v) { $('#modal').classList.remove('open'); const r = modalResolve; modalResolve = null; if (r) r(v); }
   ui.modal = modal; ui.closeModal = closeModal;
   const confirmBox = (title, text, okLabel = 'OK') => modal(title, `<p>${text}</p>`, [{ label: 'Cancel', value: false }, { label: okLabel, value: true, pri: true }]);
+  ui.confirm = confirmBox; ui.isEng = isEng;
 
   // ---------- user levels ----------
   const auth = () => S.ls.get('auth', null);
@@ -125,14 +126,14 @@
     const eng = isEng();
     $('#usrTxt').textContent = ui.user; $('#usrDot').className = 'dot' + (eng ? ' run' : '');
     $('#bUser').textContent = eng ? 'Log out' : 'Engineer login…';
-    $('#bPwd').hidden = !eng;
     $('#lockTxt').textContent = eng ? 'Engineer: full access' : '🔒 Operator: setpoint & mode only';
     const tip = 'Engineer access required';
-    ['#bLoadP', '#bImport', '#bApply', '#bRevert', '#bDefAxis', '#bPayload', '#bCopy', '#bStep', '#bLogClr'].forEach(s => { const e = $(s); e.disabled = !eng; e.title = eng ? (e.dataset.tip || e.title) : tip; });
-    ['#payload', '#cpTo', '#stSize', '#stDur'].forEach(s => { $(s).disabled = !eng; });
+    ['#bImport', '#bApply', '#bRevert', '#bDefAxis', '#bPayload', '#bStep', '#bLogClr'].forEach(s => { const e = $(s); e.disabled = !eng; e.title = eng ? (e.dataset.tip || e.title) : tip; });
+    ['#payload', '#stSize', '#stDur'].forEach(s => { $(s).disabled = !eng; });
     $('#bDelRobot').disabled = !eng || !App.state.rb || App.state.rb.source !== 'urdf';
     renderParams();
     $('#fUser').textContent = 'User: ' + ui.user;
+    App.ProgUI.refresh();
   }
 
   // ---------- parameter panel ----------
@@ -155,13 +156,14 @@
     const s = sim(); if (!s || !ui.draft) return;
     const k = ui.sel, c = s.cfg[k], d = ui.draft[k], eng = isEng(), ctx = axisCtx(k), errs = errorsOf(k), ch = changedKeys(k), snap = s.snapshot(k);
     const man = snap.mode === 'MAN', dis = eng ? '' : 'disabled title="Engineer access required"';
-    let h = `<section class="g"><h4>Operation</h4>
+    const sec = t => `<section class="g ${ui.collapsed.includes(t) ? 'cl' : ''}" data-g="${esc(t)}"><h4 title="Click to collapse or expand">${esc(t)}</h4>`;
+    let h = `${sec('Operation')}
       <div class="row"><label>Mode</label><div class="seg"><button data-mode="AUTO" class="${man ? '' : 'on'}">AUTO</button><button data-mode="MAN" class="man ${man ? 'on' : ''}">MANUAL</button></div><span class="hint">${man ? 'Output set directly' : 'PID position control'}</span></div>
       <div class="row"><label>Setpoint</label><div class="in ${man ? 'dis' : ''}"><input id="fSp" value="${fmt(c.sp, 1)}" ${man ? 'disabled' : ''}><span class="u">°</span></div><input type="range" id="rSp" min="${c.minDeg}" max="${c.maxDeg}" step="0.1" value="${c.sp}" ${man ? 'disabled' : ''}></div>
       <div class="row"><label>Manual output</label><div class="in ${man ? '' : 'dis'}"><input id="fMan" value="${fmt(snap.manOut, 1)}" ${man ? '' : 'disabled'}><span class="u">%</span></div><input type="range" id="rMan" min="-100" max="100" step="0.5" value="${snap.manOut}" ${man ? '' : 'disabled'}></div>
       </section>`;
     GROUPS.forEach(g => {
-      h += `<section class="g"><h4>${g.title}</h4>`;
+      h += sec(g.title);
       g.fields.forEach(f => {
         const raw = ui.raw[k][f.k], val = raw != null ? raw : String(+(+d[f.k]).toPrecision(6));
         h += `<div class="row ${ch.includes(f.k) ? 'ch' : ''}"><label for="f_${f.k}">${f.l}</label>
@@ -170,9 +172,16 @@
       });
       h += '</section>';
     });
+    h += `${sec('Copy PID gains')}<div class="row"><label>From J${k + 1} to</label><select id="cpTo" ${eng ? '' : 'disabled'}></select><button class="sm" id="bCopy" ${eng ? '' : 'disabled'} title="${eng ? 'Copy Kp, Ki and Kd of this axis into the draft' : 'Engineer access required'}">Copy to draft</button></div></section>`;
     const box = $('#params'), st = box.scrollTop;
     box.innerHTML = h; box.scrollTop = st;
-    $('#parTitle').textContent = `J${k + 1} parameters` + axisSuffix(s, k);
+    fillCopyTargets();
+    $('#bCopy').addEventListener('click', copyPid);
+    $$('#params section.g > h4').forEach(h4 => h4.addEventListener('click', () => {
+      const sc = h4.parentElement, t = sc.dataset.g; sc.classList.toggle('cl');
+      ui.collapsed = sc.classList.contains('cl') ? ui.collapsed.concat(t) : ui.collapsed.filter(x => x !== t);
+      S.ls.set('collapsed', ui.collapsed);
+    }));
     updateApplyBar();
     bindParams();
   }
@@ -182,7 +191,7 @@
     m.textContent = p.bad ? `${p.bad} invalid value(s)` : p.n ? `${p.n} pending change(s)` : 'No pending changes';
     $('#bApply').disabled = !isEng() || !p.n || p.bad > 0;
     $('#bRevert').disabled = !isEng() || !p.n;
-    $$('#jsel button').forEach((b, k) => b.classList.toggle('pend', changedKeys(k).length > 0));
+    $$('#axisSel option').forEach((o, k) => { const t = `J${k + 1}${axisSuffix(sim(), k)}${changedKeys(k).length ? '  ● pending' : ''}`; if (o.textContent !== t) o.textContent = t; });
   }
   function bindParams() {
     const s = sim(), k = ui.sel;
@@ -243,17 +252,15 @@
   function selectAxis(k) {
     const s = sim(); if (!s || k < 0 || k >= s.n) return;
     ui.sel = k;
-    $$('#jsel button').forEach((b, i) => b.classList.toggle('on', i === k));
+    $('#axisSel').value = String(k);
     App.state.viewer.setSelected(k);
     $('#trAxis').textContent = 'J' + (k + 1); $('#stAxis').textContent = `J${k + 1}` + axisSuffix(s, k);
-    renderParams(); fillCopyTargets(); ui.trendDirty = true;
+    renderParams(); ui.trendDirty = true;
   }
   ui.selectAxis = selectAxis;
   function buildAxisUI() {
     const s = sim(), n = s.n;
-    const js = $('#jsel'); js.style.gridTemplateColumns = `repeat(${n}, 1fr)`;
-    js.innerHTML = s.rb.joints.map((j, k) => `<button title="${esc(j.name)}">J${k + 1}<small id="jv${k}">—</small></button>`).join('');
-    $$('#jsel button').forEach((b, k) => b.addEventListener('click', () => selectAxis(k)));
+    $('#axisSel').innerHTML = s.rb.joints.map((j, k) => `<option value="${k}">J${k + 1}${esc(axisSuffix(s, k))}</option>`).join('');
     $('#digBody').innerHTML = s.rb.joints.map((j, k) => `<tr id="dr${k}"><td><b>J${k + 1}</b></td><td>${esc(j.name)}</td><td></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td class="n"></td><td></td></tr>`).join('');
     $$('#digBody tr').forEach((r, k) => r.addEventListener('click', () => selectAxis(k)));
     $('#hud').innerHTML = `<b>Joint position</b><div>${s.rb.joints.map((j, k) => `<div id="hj${k}"><span>J${k + 1}</span><span></span></div>`).join('')}</div><b style="margin-top:6px">TCP [mm]</b><div><div><span id="hTcp"></span></div></div>`;
@@ -266,8 +273,6 @@
     const s = sim(); if (!s) return;
     for (let k = 0; k < s.n; k++) {
       const p = s.snapshot(k), c = s.cfg[k], al = s.axisAlarm(k);
-      const v = $('#jv' + k); if (v) v.textContent = fmtSigned(p.pv, 1);
-      const b = $$('#jsel button')[k]; if (b) b.classList.toggle('al', al);
       const r = $('#dr' + k);
       if (r) {
         const td = r.children, warn = s.alarms.some(a => a.axis === k && a.active && a.sev === 'WARNING');
@@ -278,7 +283,7 @@
         r.style.background = k === ui.sel ? 'var(--accent-l)' : '';
       }
       const h = $('#hj' + k);
-      if (h) { h.className = k === ui.sel ? 'on' : ''; h.lastChild.textContent = fmtSigned(p.pv, 1) + '°'; }
+      if (h) { h.className = (k === ui.sel ? 'on' : '') + (al ? ' al' : ''); h.lastChild.textContent = fmtSigned(p.pv, 1) + '°'; }
     }
     const T = App.state.viewer.T, rb = s.rb;
     if (T) { const tp = App.Tf.apply(T[rb.tcp.body], rb.tcp.point); $('#hTcp').textContent = tp.map(x => fmt(x * 1000, 1)).join('  '); }
@@ -298,7 +303,15 @@
     $('#fTime').textContent = 't = ' + App.fmtTime(s.t);
     const n = s.activeAlarms(), un = s.alarms.filter(x => !x.acked).length;
     $('#fAlm').textContent = n ? `${n} active alarm(s)` : 'No active alarms'; $('#fAlm').className = n ? 'alarm' : '';
-    $('#almBadge').innerHTML = un ? `<span class="sev a">${un}</span>` : '';
+    const ab = $('#tbAlm'); ab.textContent = un ? `⚠ ${un} alarm${un > 1 ? 's' : ''}` : n ? `${n} active` : 'No alarms'; ab.className = 'albtn' + (un ? ' on' : n ? ' act' : '');
+    const pr = App.ProgUI.runner, pst = pr.state;
+    $('#tbPrg').textContent = App.ProgUI.prog ? `${App.ProgUI.prog.name}: ${{ idle: 'ready', run: 'running', hold: pr.stopReq ? 'stopping' : 'hold', end: 'end', error: 'error' }[pst]}` : '—';
+    $('#tbPrg').className = 'pgchip ' + pst;
+    $('#tbRun').disabled = pst === 'run'; $('#tbHold').disabled = pst !== 'run'; $('#tbStop').disabled = !pr.active();
+    if ($('#tbSpeed').value !== String(App.Anim.scale)) $('#tbSpeed').value = String(App.Anim.scale);
+    // write only on change: repainting text over the WebGL canvas every 100 ms stalls some compositors
+    const hm = App.Anim.replaying ? 'REPLAY' : s.ext ? 'PROGRAM' : '', hmEl = $('#hudMode');
+    if (hmEl.textContent !== hm) hmEl.textContent = hm;
     $('#trMode').textContent = p.mode === 'MAN' ? 'MANUAL' : 'AUTO';
   };
 
@@ -462,7 +475,8 @@
   ui.onRobot = function () {
     const s = sim();
     ui.sel = Math.min(ui.sel, s.n - 1);
-    draftFromSim(); buildAxisUI(); fillCopyTargets();
+    draftFromSim(); buildAxisUI();
+    $('#rbName').textContent = s.rb.name; $('#mbRobot').textContent = s.rb.name;
     $('#payload').value = s.payload;
     $('#payHint').textContent = s.rb.payloadMax ? `Rated payload ${s.rb.payloadMax} kg. Payload is modelled as a point mass at the TCP.` : 'Payload is modelled as a point mass at the TCP.';
     $('#fRobot').textContent = 'Robot: ' + s.rb.name;
@@ -473,26 +487,63 @@
     selectAxis(ui.sel); refreshAccess(); renderAlarms(); renderLog();
   };
 
-  // ---------- static bindings ----------
-  ui.init = function () {
-    $('#fVer').textContent = 'ArmCtrl v' + App.VERSION;
-    $$('#tabs .tab').forEach(t => t.addEventListener('click', () => {
-      ui.tab = t.dataset.p;
-      $$('#tabs .tab').forEach(x => x.classList.toggle('on', x === t));
-      $$('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + ui.tab));
-      ui.trendDirty = true; ui.stepDirty = true;
-    }));
-    $('#bStart').addEventListener('click', () => { const e = sim().start(); if (e) App.toast(e, 'error'); });
-    $('#bStop').addEventListener('click', () => sim().stop());
-    $('#bReset').addEventListener('click', async () => {
+  function copyPid() {
+    if (!isEng()) return;
+    const k = ui.sel, to = $('#cpTo').value, src = ui.draft[k];
+    if (['kp', 'ki', 'kd'].some(key => ui.raw[k][key] != null)) { App.toast('Correct the PID values of this axis first.', 'error'); return; }
+    const targets = to === 'all' ? sim().rb.joints.map((_, i) => i).filter(i => i !== k) : [+to];
+    targets.forEach(i => ['kp', 'ki', 'kd'].forEach(key => { ui.draft[i][key] = src[key]; delete ui.raw[i][key]; }));
+    updateApplyBar();
+    App.toast(`PID gains of J${k + 1} copied to ${to === 'all' ? 'all other axes' : 'J' + (+to + 1)} (draft). Press Apply to use them.`);
+  }
+
+  // ---------- actions used by the toolbar, menus and keyboard shortcuts ----------
+  const act = {
+    start() { const e = sim().start(); if (e) App.toast(e, 'error'); },
+    stop() { sim().stop(); },
+    async reset() {
       const s = sim();
       if (s.estop) { App.toast('Release the E-STOP first.', 'error'); return; }
       if (s.running && !(await confirmBox('Reset simulation', 'The simulation is running. Stop it, move all axes back to the home position and clear the recorded trend data?', 'Reset'))) return;
-      s.reset(false); App.state.viewer.setPose(s.q); renderParams(); ui.trendDirty = true;
-    });
-    $('#bEstop').addEventListener('click', () => { const s = sim(); s.setEstop(!s.estop); renderParams(); });
-    $('#bUser').addEventListener('click', () => (isEng() ? setUser('OPERATOR') : login()));
-    $('#bPwd').addEventListener('click', async () => { if (await setPassword('Change engineer password', true)) { App.toast('Password changed.', 'ok'); sim().log('EVENT', -1, 'Engineer password changed'); } });
+      s.reset(false); App.state.viewer.setPose(s.q); App.Anim.clearTrail(); renderParams(); ui.trendDirty = true;
+    },
+    estop() { const s = sim(); s.setEstop(!s.estop); renderParams(); },
+    login() { if (!isEng()) login(); },
+    logout() { if (isEng()) setUser('OPERATOR'); },
+    async changePassword() {
+      if (!isEng()) return;
+      if (await setPassword('Change engineer password', true)) { App.toast('Password changed.', 'ok'); sim().log('EVENT', -1, 'Engineer password changed'); }
+    },
+    savePreset, loadPreset, importRobot, removeRobot, robotInfo,
+    ackAll() { sim().ackAll(); },
+    async exportTrend() { $('#bCsv').click(); },
+    async exportLog() { $('#bLogCsv').click(); },
+    async changeRobot(id) {
+      const s = sim();
+      if (!id || (s && id === s.rb.id)) return;
+      if (s && s.running && !(await confirmBox('Change robot', 'The simulation is running. Stop it and load another robot?', 'Change robot'))) return;
+      if (pending().n && !(await confirmBox('Discard changes', 'There are pending parameter changes that were not applied. Discard them?', 'Discard'))) return;
+      if (App.ProgUI.runner.active()) App.ProgUI.runner.abort('robot change');
+      App.loadRobot(id);
+    },
+  };
+  ui.act = act;
+
+  // ---------- static bindings ----------
+  ui.init = function () {
+    $('#fVer').textContent = 'ArmCtrl v' + App.VERSION;
+    ui.collapsed = S.ls.get('collapsed', []); if (!Array.isArray(ui.collapsed)) ui.collapsed = [];
+    $('#bStart').addEventListener('click', act.start);
+    $('#bStop').addEventListener('click', act.stop);
+    $('#bReset').addEventListener('click', act.reset);
+    $('#bEstop').addEventListener('click', act.estop);
+    $('#bUser').addEventListener('click', () => (isEng() ? act.logout() : act.login()));
+    $('#axisSel').addEventListener('change', e => selectAxis(+e.target.value));
+    $('#tbSpeed').addEventListener('change', e => App.Anim.setScale(+e.target.value));
+    $('#tbRun').addEventListener('click', () => App.ProgUI.run());
+    $('#tbHold').addEventListener('click', () => App.ProgUI.hold());
+    $('#tbStop').addEventListener('click', () => App.ProgUI.stop());
+    $('#tbAlm').addEventListener('click', () => App.Panels.open('alarms'));
     $('#bApply').addEventListener('click', apply);
     $('#bRevert').addEventListener('click', revert);
     $('#bDefAxis').addEventListener('click', () => {
@@ -500,15 +551,6 @@
       const d = App.Sim.defaults(App.Robot.create(sim().rb.def))[ui.sel];
       KEYS.forEach(key => { ui.draft[ui.sel][key] = d[key]; delete ui.raw[ui.sel][key]; });
       renderParams(); App.toast(`Default values of J${ui.sel + 1} loaded into the draft. Press Apply to use them.`);
-    });
-    $('#bCopy').addEventListener('click', () => {
-      if (!isEng()) return;
-      const k = ui.sel, to = $('#cpTo').value, src = ui.draft[k];
-      if (['kp', 'ki', 'kd'].some(key => ui.raw[k][key] != null)) { App.toast('Correct the PID values of this axis first.', 'error'); return; }
-      const targets = to === 'all' ? sim().rb.joints.map((_, i) => i).filter(i => i !== k) : [+to];
-      targets.forEach(i => ['kp', 'ki', 'kd'].forEach(key => { ui.draft[i][key] = src[key]; delete ui.raw[i][key]; }));
-      updateApplyBar();
-      App.toast(`PID gains of J${k + 1} copied to ${to === 'all' ? 'all other axes' : 'J' + (+to + 1)} (draft). Press Apply to use them.`);
     });
     $('#bPayload').addEventListener('click', () => {
       if (!isEng()) return;
@@ -545,16 +587,12 @@
       if (!(await confirmBox('Clear event log', 'Delete all entries of the event log?', 'Clear'))) return;
       sim().events.length = 0; sim().log('EVENT', -1, 'Event log cleared by engineer');
     });
-    $('#bSaveP').addEventListener('click', savePreset);
-    $('#bLoadP').addEventListener('click', loadPreset);
     $('#bImport').addEventListener('click', importRobot);
     $('#bDelRobot').addEventListener('click', removeRobot);
     $('#bInfo').addEventListener('click', robotInfo);
     $('#robotSel').addEventListener('change', async e => {
-      const id = e.target.value, s = sim();
-      if (s && s.running && !(await confirmBox('Change robot', 'The simulation is running. Stop it and load another robot?', 'Change robot'))) { e.target.value = App.state.rb.id; return; }
-      if (pending().n && !(await confirmBox('Discard changes', 'There are pending parameter changes that were not applied. Discard them?', 'Discard'))) { e.target.value = App.state.rb.id; return; }
-      App.loadRobot(id);
+      await act.changeRobot(e.target.value);
+      e.target.value = App.state.rb.id;
     });
     $('#trWin').addEventListener('change', () => { ui.trendDirty = true; });
     $('#trFreeze').addEventListener('change', () => { ui.trendDirty = true; ui.freezeT = sim().t; });

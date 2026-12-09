@@ -105,6 +105,8 @@
     }
     reset(silent) {
       const home = this.rb.home;
+      if (this.onAbort) this.onAbort('reset');
+      this.ext = false;
       this.t = 0; this.acc = 0; this.ticks = 0;
       this.running = false;
       this.ax = this.cfg.map((c, k) => {
@@ -139,6 +141,8 @@
       if (on === !!this.estop) return;
       if (on) {
         this.abortStep('E-STOP');
+        if (this.onAbort) this.onAbort('E-STOP');
+        this.ext = false;
         this.estop = true; this.running = false;
         this.qd.fill(0); this.tau.fill(0);
         this.ax.forEach(s => { s.out = 0; s.refv = 0; });
@@ -153,6 +157,7 @@
     }
     setTarget(k, deg) {
       const c = this.cfg[k];
+      if (this.ext) return this.ax[k].target; // a running program owns the setpoints
       const v = clamp(deg, c.minDeg, c.maxDeg);
       this.ax[k].target = v; c.sp = v;
       return v;
@@ -198,6 +203,7 @@
       if (!this.running) return 'Start the simulation first.';
       if (s.mode !== 'AUTO') return `J${k + 1} must be in AUTO mode.`;
       if (this.ax.some(a => a.step)) return 'A step test is already running.';
+      if (this.ext) return 'A program is running.';
       if (!(Math.abs(step) > 0)) return 'Step size must not be zero.';
       if (!(dur >= 0.2 && dur <= 30)) return 'Duration must be between 0.2 s and 30 s.';
       const p0 = this.q[k] * R2D;
@@ -239,16 +245,20 @@
     }
 
     // ---------- integration ----------
+    // realDt: elapsed wall time [s]; the simulation time advances by realDt * timeScale
     advance(realDt) {
       if (!this.running || this.estop) return 0;
-      this.acc += Math.min(realDt, 0.1);
+      this.acc += Math.min(realDt, 0.1) * (this.timeScale || 1);
       let k = 0;
-      while (this.acc >= DT && k < 120) { this.tick(); this.acc -= DT; k++; }
-      if (k >= 120) this.acc = 0;
+      while (this.acc >= DT && k < 600) { this.tick(); this.acc -= DT; k++; }
+      if (k >= 600) this.acc = 0;
       return k;
     }
     tick() {
       const n = this.n, q = this.q, qd = this.qd, tau = this.tau, rb = this.rb;
+      // program runner (sets ref / refv of all axes while it owns them: this.ext)
+      if (this.hook) this.hook(this);
+      if (!this.running) return;
       // controllers (1 kHz)
       for (let k = 0; k < n; k++) {
         const c = this.cfg[k], s = this.ax[k], pv = q[k] * R2D, pvd = qd[k] * R2D;
@@ -257,7 +267,7 @@
           s.ref = pv; s.refv = 0; s.target = clamp(pv, c.minDeg, c.maxDeg); c.sp = s.target; s.err = 0;
           continue;
         }
-        if (!s.step) {
+        if (!s.step && !this.ext) {
           const tgt = clamp(s.target, c.minDeg, c.maxDeg), e0 = tgt - s.ref;
           const vdes = Math.sign(e0) * Math.min(c.maxSpeed, Math.sqrt(2 * c.maxAccel * Math.abs(e0)));
           s.refv += clamp(vdes - s.refv, -c.maxAccel * DT, c.maxAccel * DT);
@@ -296,6 +306,8 @@
         this.running = false;
         this.raise('DYN', k, 'ALARM', `Simulation unstable on J${k + 1} — check the gains, friction and motor inertia; simulation stopped`);
         this.abortStep('instability');
+        if (this.onAbort) this.onAbort('instability');
+        this.ext = false;
         this.ax.forEach((s, i) => { const pv = q[i] * R2D; s.ref = pv; s.refv = 0; s.target = clamp(pv, this.cfg[i].minDeg, this.cfg[i].maxDeg); this.cfg[i].sp = s.target; });
         this.bumplessIntegrators();
         return;
@@ -348,6 +360,23 @@
       r.head = (i + 1) % CAP; r.count = Math.min(CAP, r.count + 1);
     }
     // iterate recorded samples (oldest first) with t >= tFrom
+    // recorded joint positions [deg] at time t (nearest sample), or null
+    sampleAt(t) {
+      const r = this.rec, n = this.n;
+      if (!r.count) return null;
+      const start = (r.head - r.count + CAP) % CAP, at = j => r.t[(start + j) % CAP];
+      let lo = 0, hi = r.count - 1;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (at(mid) < t) lo = mid + 1; else hi = mid; }
+      const i = (start + lo) % CAP, out = [];
+      for (let k = 0; k < n; k++) out.push(r.d[i * n * NF + k * NF + 1]);
+      return { t: r.t[i], q: out };
+    }
+    recRange() {
+      const r = this.rec;
+      if (!r.count) return null;
+      const start = (r.head - r.count + CAP) % CAP;
+      return [r.t[start], r.t[(start + r.count - 1) % CAP]];
+    }
     forEachSample(tFrom, fn) {
       const r = this.rec, n = this.n;
       const start = (r.head - r.count + CAP) % CAP;

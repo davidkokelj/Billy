@@ -1,0 +1,41 @@
+{
+  "name": "armctrl",
+  "productName": "ArmCtrl",
+  "version": "0.3.0",
+  "description": "Robot arm PID control simulator with teach-pendant style programming",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.github.davidkokelj.armctrl",
+    "productName": "ArmCtrl",
+    "files": [
+      "index.html",
+      "css/**",
+      "js/**",
+      "testdata/**",
+      "electron/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

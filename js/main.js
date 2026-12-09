@@ -47,27 +47,32 @@
       return false;
     }
     const old = App.state.sim;
-    if (old) { old.stop(); }
+    if (old) { old.stop(); old.hook = null; old.onAbort = null; }
     App.state.rb = rb; App.state.sim = sim;
     App.state.viewer.setRobot(rb);
     ui.onRobot();
+    App.ProgUI.loadForRobot();
+    App.Anim.onRobot();
     S.ls.set('last', rb.id);
     return true;
   };
 
   // ---------- main loop ----------
-  let last = performance.now(), lastUi = 0, lastTrend = 0, rtAcc = { real: 0, sim: 0, t: 0 };
+  let last = performance.now(), lastUi = 0, lastProg = 0, lastJog = 0, lastTrend = 0, rtAcc = { real: 0, sim: 0, t: 0 };
   function frame(now) {
     const dt = (now - last) / 1000; last = now;
     const s = App.state.sim, v = App.state.viewer;
     if (s) {
       const t0 = s.t;
       const steps = s.advance(dt);
-      if (steps) v.setPose(s.q);
+      if (steps && !App.Anim.replaying) v.setPose(s.q);
+      App.Anim.frame(Math.min(dt, 0.1));
+      if (steps && s.ext && now - lastProg > 100) { lastProg = now; App.ProgUI.refresh(); }
+      if (now - lastJog > 100) { lastJog = now; App.ProgUI.tick(); }
       if (s.running) { rtAcc.real += dt; rtAcc.sim += s.t - t0; } else { rtAcc.real = 0; rtAcc.sim = 0; $('#fRt').textContent = 'RT —'; }
       if (rtAcc.real >= 1) { $('#fRt').textContent = s.running ? `RT ${(rtAcc.sim / rtAcc.real * 100).toFixed(0)} %` : 'RT —'; rtAcc.real = 0; rtAcc.sim = 0; }
       if (now - lastUi > 100) { lastUi = now; ui.refreshLive(); }
-      if (ui.tab === 'trend' && (ui.trendDirty || (s.running && !$('#trFreeze').checked)) && now - lastTrend > 50) {
+      if (App.Panels.isVisible('trend') && (ui.trendDirty || (s.running && !$('#trFreeze').checked)) && now - lastTrend > 50) {
         lastTrend = now; ui.trendDirty = false;
         const frozen = $('#trFreeze').checked;
         const lastS = App.Charts.drawTrend($('#cvTrend'), s, ui.sel, +$('#trWin').value, frozen ? (ui.freezeT || s.t) : s.t);
@@ -75,7 +80,7 @@
         $('#lgPv').textContent = lastS ? App.fmt(lastS[2], 2) + '°' : '—';
         $('#lgOut').textContent = lastS ? App.fmt(lastS[3], 1) + ' %' : '—';
       }
-      if (ui.tab === 'step' && ui.stepDirty) { ui.stepDirty = false; App.Charts.drawStep($('#cvStep'), ui.lastStep); }
+      if (App.Panels.isVisible('step') && ui.stepDirty) { ui.stepDirty = false; App.Charts.drawStep($('#cvStep'), ui.lastStep); }
     }
     v.render();
     requestAnimationFrame(frame);
@@ -83,6 +88,7 @@
 
   async function start() {
     ui.init();
+    App.Shell.init();
     if (!App.selfTest()) { App.toast('Self-test of the password hash failed. Engineer login is disabled.', 'error', 10000); $('#bUser').disabled = true; }
     try { App.state.viewer = new App.Viewer($('#view')); }
     catch (e) { $('#viewMsg').textContent = '3D view unavailable: ' + e.message; $('#viewMsg').classList.add('on'); throw e; }
