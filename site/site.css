@@ -39,6 +39,7 @@ p{text-wrap:pretty}
 .hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:32px 64px;align-items:center;padding:44px 0 36px}
 .intro p{font-size:20px;max-width:34em}
 .links{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
+.links.more{margin-top:12px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 24px;border:1px solid var(--accent-d);border-radius:var(--r);background:var(--panel);color:var(--accent-d);font-weight:600;text-decoration:none}
 .btn:hover{background:var(--accent-l)}
 .btn.pri{background:var(--accent);color:#fff}
