@@ -1,17 +1,26 @@
-// Programming assistant: a chat with Claude that can read, check and change robot programs.
-// It talks to the Anthropic API directly from this window with the key of the user. Everything it does in the
+// Programming assistant: a chat with a language model that can read, check and change robot programs.
+// It talks directly from this window to Google (Gemini, free quota) or Anthropic (Claude) with the key of the user.
+// The chat is kept in the form of the Anthropic API; for Gemini it is translated when it is sent and received. Everything it does in the
 // editor goes through the bridge given by js/editor.js; text of the model is always shown as text, never as HTML.
 'use strict';
 (function () {
   const { esc } = App, ls = App.Store.ls;
   const API = 'https://api.anthropic.com/v1/messages', BETA = 'server-side-fallback-2026-07-01';
   const MODELS = [
-    { id: 'claude-opus-5-6', name: 'Opus 5.6', det: 'best results', fallback: true },
-    { id: 'claude-sonnet-5-6', name: 'Sonnet 5.6', det: 'faster', fallback: true },
-    { id: 'claude-haiku-5-5', name: 'Haiku 5.5', det: 'cheapest', fallback: false },
+    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', det: 'free', by: 'google' },
+    { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', det: 'free, faster', by: 'google' },
+    { id: 'claude-opus-5-6', name: 'Opus 5.6', det: 'best results', by: 'claude', fallback: true },
+    { id: 'claude-sonnet-5-6', name: 'Sonnet 5.6', det: 'faster', by: 'claude', fallback: true },
+    { id: 'claude-haiku-5-5', name: 'Haiku 5.5', det: 'cheapest', by: 'claude', fallback: false },
   ];
+  const BY = {
+    google: { name: 'Gemini', firm: 'Google', host: 'generativelanguage.googleapis.com', group: 'Free: Google Gemini', key: 'ai.key.google', re: /^(?!sk-)[\w.-]{20,400}$/, hint: 'Paste the key', site: 'Google AI Studio', url: 'https://aistudio.google.com/apikey',
+      wrong: 'This is not a Google API key. For a key that starts with sk-ant-, choose a Claude model above.' },
+    claude: { name: 'Claude', firm: 'Anthropic', host: 'api.anthropic.com', group: 'Paid: Anthropic Claude', key: 'ai.key', re: /^sk-ant-[\w-]{10,300}$/, hint: 'sk-ant-…', site: 'Claude Console', url: 'https://platform.claude.com/settings/keys',
+      wrong: 'This is not an Anthropic API key. It starts with sk-ant-. For a Google key, choose a Gemini model above.' },
+  };
   const MAX_ROUNDS = 25, MAX_RETRY = 2, IDLE = 120000, MAX_WAIT = 60, MAX_RESULT = 120000, MAX_LINES = 1500, MAX_TEXT = 40000; // [ms], [s], characters, program lines and characters shown at once
-  const KEY = 'ai.key', KEY_RE = /^sk-ant-[\w-]{10,300}$/, PNAME = /^P\d{3}$/;
+  const PNAME = /^P\d{3}$/;
   const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const errText = e => String((e && e.message) || e);
@@ -80,6 +89,90 @@
     };
     return m;
   }
+  // ==================== Gemini ====================
+  // The same message, built from the events of Gemini. Every block keeps the received parts in `g`: they go back unchanged,
+  // because the signatures in them belong to exactly these parts.
+  let callNo = 0;
+  const REFUSED = ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'RECITATION', 'LANGUAGE'], BROKEN = ['MALFORMED_FUNCTION_CALL', 'UNEXPECTED_TOOL_CALL', 'TOO_MANY_TOOL_CALLS', 'MALFORMED_RESPONSE', 'MISSING_THOUGHT_SIGNATURE'];
+  function gemCollector(on = {}) {
+    const m = { blocks: [], stop: null, details: null, usage: {}, model: '', done: false, error: null, gem: true }; let end = '', cur = null;
+    const shut = () => { if (cur) { cur.closed = true; if (on.stop) on.stop(cur); cur = null; } };
+    const open = b => { shut(); cur = { b, raw: '', closed: false, bad: false }; m.blocks.push(cur); if (on.start) on.start(cur); };
+    const part = p => {
+      if (!isObj(p)) return;
+      if (isObj(p.functionCall)) {
+        const c = p.functionCall, ok = c.args === undefined || isObj(c.args);
+        open({ type: 'tool_use', id: c.id ? String(c.id) : `own-${++callNo}`, name: String(c.name || ''), input: ok ? c.args || {} : {}, g: [p] });
+        if (!ok) { cur.bad = true; cur.raw = JSON.stringify(c.args); }
+        shut();
+      } else if (typeof p.text === 'string') {
+        const type = p.thought ? 'thinking' : 'text', last = m.blocks[m.blocks.length - 1];
+        if (!p.text && last) { if (p.thoughtSignature) last.b.g.push(p); return; } // only a signature
+        if (!cur || cur.b.type !== type) open(type === 'text' ? { type, text: '', g: [] } : { type, thinking: '', g: [] });
+        const g = cur.b.g, z = g[g.length - 1];
+        if (z && !z.thoughtSignature && !p.thoughtSignature) z.text += p.text; else g.push(Object.assign({}, p));
+        if (type === 'text') { cur.b.text += p.text; if (on.text) on.text(cur); } else cur.b.thinking += p.text;
+      } else { const last = m.blocks[m.blocks.length - 1]; if (last) last.b.g.push(p); }
+    };
+    m.event = (type, txt) => {
+      let e; try { e = JSON.parse(txt); } catch (x) { return; }
+      if (Array.isArray(e)) e = e[0];
+      if (!isObj(e)) return;
+      if (e.error) { m.error = isObj(e.error) ? e.error : { message: '' }; return; }
+      if (e.modelVersion) m.model = String(e.modelVersion);
+      const u = e.usageMetadata, n = k => (Number.isFinite(u[k]) ? u[k] : 0), c = Array.isArray(e.candidates) ? e.candidates[0] : null;
+      if (isObj(u)) m.usage = { input_tokens: n('promptTokenCount'), output_tokens: n('candidatesTokenCount') + n('thoughtsTokenCount') };
+      if (isObj(e.promptFeedback) && e.promptFeedback.blockReason) end = 'SAFETY';
+      if (!isObj(c)) return;
+      if (isObj(c.content) && Array.isArray(c.content.parts)) c.content.parts.forEach(part);
+      if (c.finishReason && c.finishReason !== 'FINISH_REASON_UNSPECIFIED') end = c.finishReason;
+    };
+    // the stream is over; without a reason for the end the connection was lost
+    m.end = () => {
+      if (!end || m.error) return;
+      shut();
+      if (BROKEN.includes(end)) { m.error = { code: 500, message: end }; return; }
+      m.stop = REFUSED.includes(end) ? 'refusal' : end === 'MAX_TOKENS' ? 'max_tokens' : m.blocks.some(x => x.b.type === 'tool_use') ? 'tool_use' : 'end_turn';
+      m.done = true;
+    };
+    return m;
+  }
+  // descriptions of the tools: Gemini knows only a part of JSON schema; the rest is checked by invalid()
+  function gemSchema(s) {
+    const o = { type: s.type }, more = s.pattern ? `Form: ${s.pattern}` : s.type === 'integer' && s.minimum != null ? `At least ${s.minimum}` : '', d = [s.description, more].filter(Boolean).join(' ');
+    if (d) o.description = d;
+    if (s.items) o.items = gemSchema(s.items);
+    if (s.minItems != null && s.minItems === s.maxItems) { o.minItems = s.minItems; o.maxItems = s.maxItems; }
+    if (s.properties) { o.properties = {}; Object.keys(s.properties).forEach(k => { o.properties[k] = gemSchema(s.properties[k]); }); if ((s.required || []).length) o.required = s.required.slice(); }
+    return o;
+  }
+  const gemTool = t => Object.assign({ name: t.name, description: t.description }, Object.keys(t.input_schema.properties).length ? { parameters: gemSchema(t.input_schema) } : null);
+  function gemBody(messages) {
+    const names = {};
+    const contents = messages.map(m => {
+      if (m.role === 'assistant') { m.content.forEach(b => { if (b.type === 'tool_use') names[b.id] = b.name; }); return { role: 'model', parts: m.content.flatMap(b => b.g || []) }; }
+      return { role: 'user', parts: m.content.map(b => (b.type === 'tool_result'
+        ? { functionResponse: Object.assign(/^own-/.test(b.tool_use_id) ? {} : { id: b.tool_use_id }, { name: names[b.tool_use_id] || 'unknown', response: { [b.is_error ? 'error' : 'output']: b.content } }) } : { text: b.text })) };
+    }).filter(m => m.parts.length);
+    return { systemInstruction: { parts: [{ text: system() }] }, contents, tools: [{ functionDeclarations: TOOLS.map(gemTool) }], generationConfig: { maxOutputTokens: 32000 } };
+  }
+  function gemError(status, e) {
+    const D = e && Array.isArray(e.details) ? e.details.filter(isObj) : [], msg = String((e && e.message) || '').slice(0, 300), add = msg ? ` (${msg})` : '', why = D.map(d => d.reason).find(Boolean) || '';
+    const delay = D.map(d => parseFloat(d.retryDelay)).find(x => x > 0) || 0, day = D.some(d => (d.violations || []).some(v => /PerDay/i.test(`${v && v.quotaId} ${v && v.quotaMetric}`))), none = /limit: 0\b/.test(msg);
+    let t = `The request failed with error ${status}${add}.`, key = false;
+    if (why === 'API_KEY_INVALID' || why === 'API_KEY_EXPIRED' || status === 401 || /api key (not valid|expired)/i.test(msg)) { t = 'The API key was not accepted. Check it in Google AI Studio or enter another one. A new key can need a minute until it works.'; key = true; }
+    else if (/location is not supported|not available in your country/i.test(msg)) t = 'Google does not offer the free use in your country or region. Choose another model.';
+    else if (status === 400) t = `The request was not accepted${add}. Start a new chat if this happens again.`;
+    else if (status === 403) { t = `This key may not be used here${add}.`; key = true; }
+    else if (status === 404) t = 'Google does not offer this model any more. Choose another model.';
+    else if (status === 413) t = 'The chat has become too long. Start a new chat.';
+    else if (status === 429 && none) t = 'This model has no free quota for your Google project. Choose the other Gemini model.';
+    else if (status === 429 && day) t = 'The free quota for today is used up. Choose the other Gemini model or try again tomorrow.';
+    else if (status === 429) t = `The free quota for this minute is used up. ${delay ? `Try again in ${Math.ceil(delay)} s.` : 'Wait a minute and try again.'}`;
+    else if (status >= 500) t = 'The Google service is overloaded or has a problem at the moment. Try again in a minute, or choose the other Gemini model.';
+    return new Trouble(t, { status, key, again: status >= 500 || (status === 429 && !day && !none), wait: delay });
+  }
+
   // the blocks that go back to the API. After a hand-over to a fallback model only text of the first model may stay.
   function echo(blocks) {
     const L = blocks.filter(x => x && x.closed); let last = -1;
@@ -108,7 +201,7 @@
     else if (status >= 500) t = 'The Anthropic service has a problem at the moment. Try again in a minute.';
     return new Trouble(t, { status, key, again: status === 429 || status >= 500, wait });
   }
-  const offline = () => new Trouble('No connection to api.anthropic.com. Check the internet connection and try again.', { status: 0 });
+  const offline = () => new Trouble(`No connection to ${by().host}. Check the internet connection and try again.`, { status: 0 });
 
   // ==================== tools ====================
   const prog = { type: 'string', maxLength: 60, description: 'Program name. Leave out for the program the user had open when asking, or the one you created since then.' };
@@ -205,9 +298,10 @@ ${App.Lines.prompt()}
 
   // ==================== chat ====================
   const C = { model: MODELS[0].id, messages: [], known: '', auto: false, usage: { i: 0, o: 0 }, ctrl: null, target: null, failed: null, shift: {}, waits: new Set(), seq: 0 };
-  const ui = { el: null, bridge: null, live: null, timer: 0, memKey: '' };
+  const ui = { el: null, bridge: null, live: null, timer: 0, mem: {} };
   const $a = s => ui.el.querySelector(s);
   const busy = () => !!C.ctrl;
+  const by = () => BY[MODELS.find(m => m.id === C.model).by]; // the service of the chosen model
 
   // ---------- key ----------
   // The session copy belongs to one state of the key: every change writes a new stamp for all windows, so copies in other,
@@ -216,25 +310,25 @@ ${App.Lines.prompt()}
     get(k) { try { return sessionStorage.getItem('armctrl.' + k); } catch (e) { return null; } },
     set(k, v) { try { if (v == null) sessionStorage.removeItem('armctrl.' + k); else sessionStorage.setItem('armctrl.' + k, v); return true; } catch (e) { return false; } },
   };
-  const stamp = () => String(ls.get(KEY + '.at') || '');
+  const stamp = k => String(ls.get(k + '.at') || '');
   const chan = window.BroadcastChannel ? new BroadcastChannel('armctrl-ai') : null;
-  if (chan) chan.onmessage = e => { if (e.data && e.data.t === 'key') keyChanged(); };
-  function dropCopy() { ui.memKey = ''; ses.set(KEY, null); ses.set(KEY + '.at', null); }
-  function keyChanged() { if (C.ctrl) C.ctrl.abort(); dropCopy(); ui.keyOpen = false; refresh(); }
+  if (chan) chan.onmessage = e => { if (e.data && e.data.t === 'key') keyChanged(e.data.of === BY.google.key ? BY.google.key : BY.claude.key); };
+  function dropCopy(n) { delete ui.mem[n]; ses.set(n, null); ses.set(n + '.at', null); }
+  function keyChanged(n) { dropCopy(n); if (n !== by().key) return; if (C.ctrl) C.ctrl.abort(); ui.keyOpen = false; refresh(); }
   function getKey() {
-    let k = ses.get(KEY);
-    if (k && (ses.get(KEY + '.at') || '') !== stamp()) { dropCopy(); k = null; }
-    k = k || ls.get(KEY) || ui.memKey;
-    return typeof k === 'string' && KEY_RE.test(k) ? k : '';
+    const n = by().key; let k = ses.get(n);
+    if (k && (ses.get(n + '.at') || '') !== stamp(n)) { dropCopy(n); k = null; }
+    k = k || ls.get(n) || ui.mem[n];
+    return typeof k === 'string' && by().re.test(k) ? k : '';
   }
   function setKey(k, keep) {
-    dropKey();                                             // also tells the other windows
-    if (!(keep && ls.set(KEY, k)) && !(ses.set(KEY, k) && ses.set(KEY + '.at', stamp()))) ui.memKey = k;
-    if (keep && chan) chan.postMessage({ t: 'key' });      // the new key is there for them now
+    const n = by().key; dropKey();                         // also tells the other windows
+    if (!(keep && ls.set(n, k)) && !(ses.set(n, k) && ses.set(n + '.at', stamp(n)))) ui.mem[n] = k;
+    if (keep && chan) chan.postMessage({ t: 'key', of: n });      // the new key is there for them now
   }
   function dropKey() {
-    dropCopy(); ls.del(KEY); ls.set(KEY + '.at', `${Date.now()}.${Math.random().toString(36).slice(2)}`);
-    if (chan) chan.postMessage({ t: 'key' });
+    const n = by().key; dropCopy(n); ls.del(n); ls.set(n + '.at', `${Date.now()}.${Math.random().toString(36).slice(2)}`);
+    if (chan) chan.postMessage({ t: 'key', of: n });
   }
 
   // ---------- request ----------
@@ -256,19 +350,19 @@ ${App.Lines.prompt()}
   }
   // one attempt; the collector in `box` keeps what has arrived when the user stops the answer
   async function attempt(sig, box) {
-    const key = getKey(), m = box.m = collector({ start: onStart, text: onText, stop: onStop }), own = new AbortController(); let timer = 0, idle = false;
+    const key = getKey(), gem = by() === BY.google, m = box.m = (gem ? gemCollector : collector)({ start: onStart, text: onText, stop: onStop }), own = new AbortController(); let timer = 0, idle = false;
     if (!key) throw new Trouble('Enter an API key first.', { key: true });
     const stop = () => own.abort(), alive = () => { clearTimeout(timer); timer = setTimeout(() => { idle = true; own.abort(); }, IDLE); };
-    const headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', 'anthropic-dangerous-direct-browser-access': 'true' };
-    if (MODELS.find(x => x.id === C.model).fallback) headers['anthropic-beta'] = BETA;
+    const headers = gem ? { 'x-goog-api-key': key, 'content-type': 'application/json' } : { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', 'anthropic-dangerous-direct-browser-access': 'true' };
+    if (!gem && MODELS.find(x => x.id === C.model).fallback) headers['anthropic-beta'] = BETA;
     sig.addEventListener('abort', stop, { once: true });
     try {
       if (sig.aborted) throw abortErr();
       alive();
-      const res = await window.fetch(API, { method: 'POST', headers, body: JSON.stringify(body()), signal: own.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
+      const res = await window.fetch(gem ? `https://${BY.google.host}/v1beta/models/${C.model}:streamGenerateContent?alt=sse` : API, { method: 'POST', headers, body: JSON.stringify(gem ? gemBody(C.messages) : body()), signal: own.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
       if (!res.ok) {
-        let e = null; try { e = (await res.json()).error; } catch (x) { if (own.signal.aborted) throw x; }
-        throw apiError(res.status, e && e.type, e && e.message, retryAfter(res));
+        let e = null; try { e = await res.json(); e = (Array.isArray(e) ? e[0] : e).error; } catch (x) { e = null; if (own.signal.aborted) throw x; }
+        throw gem ? gemError(res.status, e) : apiError(res.status, e && e.type, e && e.message, retryAfter(res));
       }
       const rd = res.body.getReader(), p = sse(m.event);
       for (;;) {
@@ -279,16 +373,18 @@ ${App.Lines.prompt()}
       }
       p.end();
       if (sig.aborted) throw abortErr();
+      if (gem) { m.end(); if (m.error) throw gemError(+m.error.code || 500, m.error); }
       if (m.error) throw apiError(TYPES[m.error.type] || 500, m.error.type, m.error.message, 0);
       if (!m.done || !m.stop) throw new Trouble('The connection was lost in the middle of the answer. Try again.', { status: 0 });
       return m;
     } catch (e) {
       if (sig.aborted) throw abortErr();
-      if (idle) throw new Trouble('The Anthropic service doesn\'t answer. Try again.', { status: 0 });
+      if (idle) throw new Trouble(`The service of ${by().firm} doesn't answer. Try again.`, { status: 0 });
       if (e instanceof Trouble) throw e;
       throw offline();
     } finally { clearTimeout(timer); sig.removeEventListener('abort', stop); }
   }
+  const gem429 = () => by() === BY.google;
   async function request(sig, box) {
     for (let n = 0; ; n++) {
       try { return await attempt(sig, box); } catch (e) {
@@ -296,7 +392,7 @@ ${App.Lines.prompt()}
         dropLive();                                       // nothing of a failed answer stays, also not in the history
         if (!e.again || n >= MAX_RETRY || e.wait > MAX_WAIT) throw e;
         const s = e.wait || Math.pow(2, n + 1);
-        status(`${e.status === 429 ? 'Limit of the account reached' : 'The service is busy'}. Trying again in ${Math.ceil(s)} s…`);
+        status(`${e.status === 429 ? (gem429() ? 'Free quota of this minute used up' : 'Limit of the account reached') : 'The service is busy'}. Trying again in ${Math.ceil(s)} s…`);
         await sleep(s * 1000, sig);
         status('Thinking…');
       }
@@ -385,14 +481,14 @@ ${App.Lines.prompt()}
       const L = echo(m.blocks), calls = L.filter(x => x.b.type === 'tool_use');
       if (m.stop === 'refusal') {
         C.messages.length = start; C.known = known;        // a refused question must not stay in the history
-        note('Claude declined to answer this. Ask in another way.');
+        note(`${by().name} declined to answer this. Ask in another way.`);
         return;
       }
       if (m.stop !== 'tool_use' && m.stop !== 'pause_turn') {
         keep(cutThinking(L), 'The answer ended before this call was complete. Not executed.');
         if (m.stop === 'max_tokens') note('The answer was too long and was cut off. Write "go on" to continue.');
         else if (m.stop === 'model_context_window_exceeded') note('The chat has become too long. Start a new chat.');
-        else if (!L.some(x => x.b.type === 'text')) note('Claude gave no answer. Ask again in other words.');
+        else if (!L.some(x => x.b.type === 'text')) note(`${by().name} gave no answer. Ask again in other words.`);
         return;
       }
       if (m.stop === 'pause_turn' || !calls.length) {
@@ -722,7 +818,7 @@ ${App.Lines.prompt()}
   }
   function saveKey() {
     const i = $a('.as-kin'), v = i.value.trim(), e = $a('.as-kerr');
-    if (!KEY_RE.test(v)) { e.textContent = v ? 'This is not an Anthropic API key. It starts with sk-ant-.' : 'Enter your key.'; i.focus(); return; }
+    if (!by().re.test(v)) { e.textContent = v ? by().wrong : 'Enter your key.'; i.focus(); return; }
     setKey(v, $a('.as-keep').checked); i.value = '';
     showKey(false);
   }
@@ -730,8 +826,8 @@ ${App.Lines.prompt()}
     const s = $a('.as-model');
     if (!MODELS.some(m => m.id === id) || id === C.model) return;
     if (log().querySelector('.as-me') && !(await App.Auth.confirm('Change the model', 'A chat belongs to one model. Start a new chat with the other model?', 'New chat'))) { s.value = C.model; return; }
-    C.model = id; ls.set('ai.model', id); s.value = id;
-    newChat();
+    C.model = id; ls.set('ai.model', id); s.value = id; ui.keyOpen = false;
+    paintService(); newChat();
   }
   function submit() {
     if (busy()) { C.ctrl.abort(); return; }
@@ -742,33 +838,48 @@ ${App.Lines.prompt()}
   function grow() { const t = $a('.as-q'); t.style.height = 'auto'; t.style.height = Math.min(160, t.scrollHeight + 2) + 'px'; }
   const QUICK = ['Explain this program', 'Find the mistake', 'Write a pick and place program'];
 
+  // the text above the key field belongs to the service of the chosen model
+  const ABOUT = {
+    google: link => `<p><b>Gemini from Google is free</b> within a daily quota. You need your own free key and a Google account:</p>
+        <ol><li>Open ${link} and sign in.</li><li>Create an API key and copy it.</li><li>Paste it here.</li></ol>
+        <p>Your questions, the program text and the description of the workstation are sent to Google. With the free quota Google may use them to improve its products, and people may read them. Don't enter anything confidential.</p>
+        <p class="as-dim">Google allows the use from the age of 18. To use Claude instead, choose a Claude model above.</p>`,
+    claude: link => `<p>Claude from Anthropic needs your own <b>API key</b> from the ${link}. <b>The use is billed to that account.</b></p>
+        <p>Your questions, the program text and the description of the workstation are sent to Anthropic.</p>
+        <p class="as-dim">Opus needs an account with the normal 30-day data retention. For free use, choose a Gemini model above.</p>`,
+  };
+  function paintService() {
+    const p = by(), k = p === BY.google ? 'google' : 'claude';
+    $a('.as-about').innerHTML = ABOUT[k](`<a href="${p.url}" target="_blank" rel="noopener noreferrer">${esc(p.site)}</a>`);
+    $a('.as-kin').placeholder = p.hint; $a('.as-kin').value = ''; $a('.as-kerr').textContent = '';
+  }
+
   function build(el, bridge) {
     ui.bridge = bridge;
-    const saved = ls.get('ai.model'); if (MODELS.some(m => m.id === saved)) C.model = saved;
+    const saved = ls.get('ai.model');
+    C.model = MODELS.some(m => m.id === saved) ? saved : ls.get(BY.claude.key) ? 'claude-opus-5-6' : MODELS[0].id; // whoever has used Claude so far keeps it
     el.innerHTML = `<div class="as-root">
       <div class="ed-ph as-h">Assistant<span class="spacer"></span>
-        <select class="as-model" aria-label="Model" title="Model. Opus needs an account with the normal 30-day data retention.">${MODELS.map(m => `<option value="${m.id}">${esc(m.name)}, ${esc(m.det)}</option>`).join('')}</select>
+        <select class="as-model" aria-label="Model" title="Service and model">${Object.keys(BY).map(k => `<optgroup label="${esc(BY[k].group)}">${MODELS.filter(m => m.by === k).map(m => `<option value="${m.id}">${esc(m.name)}, ${esc(m.det)}</option>`).join('')}</optgroup>`).join('')}</select>
         <button data-as="key" title="API key" aria-label="API key">${App.icon('key')}</button>
         <button data-as="new" title="New chat" aria-label="New chat">${App.icon('new')}</button></div>
       <form class="as-key" autocomplete="off" hidden>
-        <p>The assistant uses Claude from Anthropic. It needs your own <b>API key</b> from the Claude Console (platform.claude.com). The use is billed to that account.</p>
-        <p>Your questions, the program text and the description of the workstation are sent to Anthropic.</p>
+        <div class="as-about"></div>
         <label for="as-kin">API key</label>
-        <input type="password" id="as-kin" class="as-kin" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        <input type="password" id="as-kin" class="as-kin" autocomplete="off" spellcheck="false">
         <div class="as-kerr as-bad" role="alert"></div>
         <label class="as-chk"><input type="checkbox" class="as-keep"> Remember on this computer</label>
         <p class="as-dim">Without this, the key is forgotten when the window is closed. Remember it only on a computer that is yours: it is stored in this browser without encryption.</p>
-        <p class="as-dim">Opus needs an account with the normal 30-day data retention.</p>
         <div class="as-btns"><button type="submit" class="pri">Save</button><button type="button" data-as="back">Cancel</button><button type="button" data-as="drop">Remove key</button></div>
       </form>
       <div class="as-chat">
-        <div class="as-log" role="log" aria-label="Chat" tabindex="0"><div class="as-empty"><p>Ask about the open program or let Claude write and change programs. You see every change before it is applied.</p>${QUICK.map(q => `<button class="sm" data-as="quick">${esc(q)}</button>`).join('')}</div></div>
+        <div class="as-log" role="log" aria-label="Chat" tabindex="0"><div class="as-empty"><p>Ask about the open program or let the assistant write and change programs. You see every change before it is applied.</p>${QUICK.map(q => `<button class="sm" data-as="quick">${esc(q)}</button>`).join('')}</div></div>
         <div class="as-stat" role="status" hidden></div>
         <form class="as-in"><textarea class="as-q" rows="2" aria-label="Question" placeholder="Ask or describe what the robot should do"></textarea><button type="submit" class="as-send pri">Send</button></form>
         <div class="as-foot"><label class="as-chk" title="Changes of programs are applied without asking, in this chat. Running a program is always asked."><input type="checkbox" class="as-auto"> Apply changes automatically</label><span class="spacer"></span><span class="as-use" title="Tokens sent / received in this chat"></span></div>
       </div></div>`;
     ui.el = el.firstElementChild;
-    $a('.as-model').value = C.model;
+    $a('.as-model').value = C.model; paintService();
     $a('.as-model').addEventListener('change', e => setModel(e.target.value));
     $a('.as-key').addEventListener('submit', e => { e.preventDefault(); saveKey(); });
     $a('.as-in').addEventListener('submit', e => { e.preventDefault(); submit(); });
@@ -793,5 +904,5 @@ ${App.Lines.prompt()}
   }
   function show() { if (!ui.el) return; refresh(); if (!$a('.as-key').hidden) $a('.as-kin').focus(); else { grow(); $a('.as-q').focus(); } }
 
-  App.Assistant = { build, show, busy, parts: { sse, collector, echo, invalid, diff, markdown, TOOLS, system } };
+  App.Assistant = { build, show, busy, parts: { sse, collector, gemCollector, gemBody, gemError, echo, invalid, diff, markdown, TOOLS, system } };
 })();

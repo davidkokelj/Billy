@@ -120,9 +120,12 @@ passes near a singularity, or needs another arm configuration. Use MOVJ there.
 **Line library** explains every instruction and inserts it. **Ctrl+Space** suggests the next line; the suggestions
 can also stay on while typing.
 
-**Assistant** is an AI helper that explains, checks and writes programs together with you. It needs your own Anthropic
-API key, and its use is billed to that account. Your messages, the program text and a description of the workstation are
-sent to Anthropic. Changes are applied only after you approve them, unless you allow automatic changes for the chat.
+**Assistant** is an AI helper that explains, checks and writes programs together with you. By default it uses Google Gemini,
+which is free within a daily quota: create a free key in [Google AI Studio](https://aistudio.google.com/apikey) and paste it
+into the panel. Google may use what you send with the free quota to improve its products, and requires an age of 18.
+Claude from Anthropic can be chosen instead; it needs an Anthropic API key and is billed to that account. Your messages, the
+program text and a description of the workstation are sent to the chosen service. Changes are applied only after you approve
+them, unless you allow automatic changes for the chat.
 
 ## Importing a model
 

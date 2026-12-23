@@ -199,4 +199,4 @@ col.where(pair, q)                  → { p:[x,y,z] middle between the closest p
 - Engineer level is needed to change workstation, tools, TCP and programs (`App.Auth.requireEng()` / `isEng()`); moving and running are allowed for operators.
 - Every number that comes from a file, another window or the assistant is validated before use. Text goes into HTML only through `App.esc`.
 - Nothing may crash when a file of another owner isn't finished yet; test with small stubs and report missing parts.
-- No `eval`, inline scripts or outside resources. The only outside address is `https://api.anthropic.com` (assistant).
+- No `eval`, inline scripts or outside resources. The only outside addresses are `https://generativelanguage.googleapis.com` and `https://api.anthropic.com` (assistant).
