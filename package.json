@@ -1,7 +1,7 @@
 {
   "name": "armctrl",
   "productName": "ArmCtrl",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Robot arm control simulator with a programming window",
   "main": "electron/main.js",
   "private": true,
@@ -17,7 +17,7 @@
     "appId": "io.github.davidkokelj.armctrl",
     "productName": "ArmCtrl",
     "files": [
-      "index.html",
+      "app.html",
       "programming.html",
       "workstation.html",
       "css/**",
@@ -40,10 +40,10 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "include": "electron/installer.nsh",
-      "artifactName": "ArmCtrl-Setup-${version}.${ext}"
+      "artifactName": "ArmCtrl-Setup.${ext}"
     },
     "portable": {
-      "artifactName": "ArmCtrl-Portable-${version}.${ext}"
+      "artifactName": "ArmCtrl-Portable.${ext}"
     }
   }
 }

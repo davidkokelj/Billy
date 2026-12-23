@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: https://api.anthropic.com https://generativelanguage.googleapis.com">
+<title>ArmCtrl – robot arm simulator</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/start.css">
+<link rel="stylesheet" href="css/tree.css">
+<link rel="stylesheet" href="css/move.css">
+<link rel="stylesheet" href="css/control.css">
+<link rel="stylesheet" href="css/analysis.css">
+<link rel="stylesheet" href="css/tuning.css">
+<link rel="stylesheet" href="css/editor.css">
+<link rel="stylesheet" href="css/assistant.css">
+<link rel="stylesheet" href="css/config.css">
+<link rel="stylesheet" href="css/device.css">
+</head>
+<body>
+<div class="app" hidden>
+  <header class="topbar">
+    <button class="file" id="bFile" title="Open, create, export (start screen)">File</button>
+    <button id="bSave" title="Save the simulation (Ctrl+S)"></button>
+    <button id="bProg" title="Write robot programs. Opens in a separate window"></button>
+    <button id="bModel" title="Change the workstation: objects and user frames. Opens in a separate window"></button>
+    <button id="bView" aria-haspopup="menu" aria-expanded="false">View</button>
+    <button id="bHelp" aria-haspopup="menu" aria-expanded="false">Help</button>
+    <div class="ttl"><b id="tName"></b><span id="tRobot"></span></div>
+    <button class="user" id="bUser"></button>
+    <button id="bEstop" class="estop" title="Emergency stop: brakes engaged, drives off"><span id="bEstopT">E-STOP</span></button>
+  </header>
+  <div class="menu" id="menu" role="menu" hidden></div>
+
+  <main id="main">
+    <div class="rail v" id="r-left"></div>
+    <aside class="win" id="w-left">
+      <div class="wpane" data-pane="tree" id="pTree"></div>
+      <div class="wpane" data-pane="move" id="pMove" hidden></div>
+      <div class="wpane" data-pane="run" id="pRun" hidden></div>
+    </aside>
+    <div class="split v" id="s-left"></div>
+    <div class="center">
+      <div class="view" id="view">
+        <div class="hud" id="hud"></div>
+        <div class="hudmode" id="hudMode"></div>
+      </div>
+      <div class="split h" id="s-bottom"></div>
+      <section class="win" id="w-bottom">
+        <div class="wpane" data-pane="trend" id="pTrend"></div>
+        <div class="wpane" data-pane="tuning" id="pTuning" hidden></div>
+        <div class="wpane" data-pane="alarms" id="pAlarms" hidden></div>
+      </section>
+      <div class="rail h" id="r-bottom"></div>
+    </div>
+    <div class="split v" id="s-code"></div>
+    <section class="win" id="w-code"><div class="wpane" data-pane="code" id="pCode"></div></section>
+    <div class="split v" id="s-right"></div>
+    <aside class="win" id="w-right"><div class="wpane" data-pane="control" id="pControl"></div></aside>
+    <div class="rail v" id="r-right"></div>
+  </main>
+
+  <footer>
+    <span class="dot" id="sDot"></span><span id="sState"></span><span id="sTime"></span><span id="sRt"></span>
+    <span class="spacer"></span>
+    <button id="sAlm" title="Open alarms and events"></button>
+  </footer>
+</div>
+
+<div id="start"></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="mbox"><h4 id="mTitle"></h4><div id="mBody"></div><div class="mbtns" id="mBtns"></div></div></div>
+<div id="toasts" aria-live="polite"></div>
+
+<script src="js/core.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/geom.js"></script>
+<script src="js/robot.js"></script>
+<script src="js/library.js"></script>
+<script src="js/urdf.js"></script>
+<script src="js/store.js"></script>
+<script src="js/kin.js"></script>
+<script src="js/cell.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/collide.js"></script>
+<script src="js/world.js"></script>
+<script src="js/tune.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/config.js"></script>
+<script src="js/warn.js"></script>
+<script src="js/viewer.js"></script>
+<script src="js/program.js"></script>
+<script src="js/lines.js"></script>
+<script src="js/params.js"></script>
+<script src="js/design.js"></script>
+<script src="js/projects.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/programs.js"></script>
+<script src="js/cells.js"></script>
+<script src="js/link.js"></script>
+<script src="js/shell.js"></script>
+<script src="js/trend.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/export.js"></script>
+<script src="js/alarms.js"></script>
+<script src="js/tuning.js"></script>
+<script src="js/jog.js"></script>
+<script src="js/tree.js"></script>
+<script src="js/move.js"></script>
+<script src="js/demos.js"></script>
+<script src="js/control.js"></script>
+<script src="js/assistant.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/start.js"></script>
+<script src="js/device.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

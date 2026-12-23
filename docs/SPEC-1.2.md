@@ -41,7 +41,7 @@ Object types: `box`, `cylinder` (size [d,d,h]), `table` (top and 4 legs), `palle
 
 | Owner | Files |
 |---|---|
-| Lead | `index.html`, `programming.html`, `js/main.js`, `js/core.js`, `js/icons.js`, `css/app.css`, `electron/*`, `tools/*`, `package.json`, `README.md`, `testdata/*`, `.claude/launch.json` |
+| Lead | `app.html`, `programming.html`, `js/main.js`, `js/core.js`, `js/icons.js`, `css/app.css`, `electron/*`, `tools/*`, `package.json`, `README.md`, `testdata/*`, `.claude/launch.json` |
 | Engine | `js/cell.js` (new), `js/tools.js` (new), `js/world.js` (new), `js/robot.js`, `js/kin.js`, `js/collide.js`, `js/sim.js`, `js/library.js`, `js/projects.js`, `js/geom.js` |
 | Language | `js/program.js`, `js/programs.js`, `js/control.js`, `css/control.css`, `js/link.js`, `js/demos.js` (new) |
 | Panels | `js/jog.js` (new), `js/move.js` (new), `css/move.css` (new), `js/tree.js`, `css/tree.css`, `js/shell.js` |

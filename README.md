@@ -4,7 +4,8 @@ ArmCtrl simulates and controls 6-axis robot arms in 3D: PID or industrial cascad
 at 1 kHz, rigid-body dynamics at 2 kHz, workstations, tools, collision protection, robot programs,
 auto-tuning, trends and alarms. It is plain HTML, CSS and JavaScript with no build step.
 
-- **Online:** https://davidkokelj.github.io/Billy/
+- **Presentation:** https://davidkokelj.github.io/Billy/ (`index.html` and `site/`)
+- **Online program:** https://davidkokelj.github.io/Billy/app.html
 - **Windows program:** download `ArmCtrl-Setup` (installer) or `ArmCtrl-Portable` (no
   installation) from [Releases](https://github.com/davidkokelj/Billy/releases). The files are not
   signed, so Windows SmartScreen may ask for confirmation.
@@ -16,6 +17,8 @@ Export, Workstations, Import model** and **Close**; the main area shows **New si
 **recent simulations**.
 
 **New simulation** asks for the robot, the workstation and the program to start with (a demo or an empty program).
+
+On a phone or tablet the online program first says that ArmCtrl is made for a computer, with **Continue anyway** and **Back** (to the presentation page).
 
 | Built-in model | Notes |
 |---|---|

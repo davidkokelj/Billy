@@ -9,7 +9,7 @@ const { pathToFileURL } = require('url');
 const ROOT = path.resolve(__dirname, '..');
 const ORIGIN = 'app://armctrl';
 const PAGES = {
-  main: { url: ORIGIN + '/index.html', title: 'ArmCtrl', width: 1440, height: 900, minWidth: 1100, minHeight: 700, what: 'simulation' },
+  main: { url: ORIGIN + '/app.html', title: 'ArmCtrl', width: 1440, height: 900, minWidth: 1100, minHeight: 700, what: 'simulation' },
   prog: { url: ORIGIN + '/programming.html', title: 'ArmCtrl Programming', width: 1280, height: 860, minWidth: 800, minHeight: 560, what: 'program' },
   cell: { url: ORIGIN + '/workstation.html', title: 'ArmCtrl Workstation', width: 1360, height: 860, minWidth: 900, minHeight: 600, what: 'workstation' },
 };
@@ -62,7 +62,7 @@ if (firstInstance) app.whenReady().then(() => {
   protocol.handle('app', req => {
     const url = new URL(req.url);
     if (url.host !== 'armctrl') return new Response('Not found', { status: 404 });
-    const rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    const rel = decodeURIComponent(url.pathname === '/' ? '/app.html' : url.pathname);
     const file = path.resolve(ROOT, '.' + rel);
     if (file !== ROOT && !file.startsWith(ROOT + path.sep)) return new Response('Forbidden', { status: 403 });
     return net.fetch(pathToFileURL(file).toString());

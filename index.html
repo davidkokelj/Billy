@@ -3,113 +3,153 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: https://api.anthropic.com https://generativelanguage.googleapis.com">
-<title>ArmCtrl – robot arm simulator</title>
-<link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/start.css">
-<link rel="stylesheet" href="css/tree.css">
-<link rel="stylesheet" href="css/move.css">
-<link rel="stylesheet" href="css/control.css">
-<link rel="stylesheet" href="css/analysis.css">
-<link rel="stylesheet" href="css/tuning.css">
-<link rel="stylesheet" href="css/editor.css">
-<link rel="stylesheet" href="css/assistant.css">
-<link rel="stylesheet" href="css/config.css">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'">
+<title>ArmCtrl: robot arm simulator</title>
+<meta name="description" content="Program and test 6-axis robot arms in 3D. Runs in the browser or as a Windows program.">
+<meta property="og:title" content="ArmCtrl: robot arm simulator">
+<meta property="og:description" content="Program and test 6-axis robot arms in 3D. Runs in the browser or as a Windows program.">
+<meta property="og:image" content="https://davidkokelj.github.io/Billy/site/media/pick.webp">
+<link rel="icon" href="build/icon.png">
+<link rel="stylesheet" href="site/site.css">
 </head>
 <body>
-<div class="app" hidden>
-  <header class="topbar">
-    <button class="file" id="bFile" title="Open, create, export (start screen)">File</button>
-    <button id="bSave" title="Save the simulation (Ctrl+S)"></button>
-    <button id="bProg" title="Write robot programs. Opens in a separate window"></button>
-    <button id="bModel" title="Change the workstation: objects and user frames. Opens in a separate window"></button>
-    <button id="bView" aria-haspopup="menu" aria-expanded="false">View</button>
-    <button id="bHelp" aria-haspopup="menu" aria-expanded="false">Help</button>
-    <div class="ttl"><b id="tName"></b><span id="tRobot"></span></div>
-    <button class="user" id="bUser"></button>
-    <button id="bEstop" class="estop" title="Emergency stop: brakes engaged, drives off"><span id="bEstopT">E-STOP</span></button>
-  </header>
-  <div class="menu" id="menu" role="menu" hidden></div>
-
-  <main id="main">
-    <div class="rail v" id="r-left"></div>
-    <aside class="win" id="w-left">
-      <div class="wpane" data-pane="tree" id="pTree"></div>
-      <div class="wpane" data-pane="move" id="pMove" hidden></div>
-      <div class="wpane" data-pane="run" id="pRun" hidden></div>
-    </aside>
-    <div class="split v" id="s-left"></div>
-    <div class="center">
-      <div class="view" id="view">
-        <div class="hud" id="hud"></div>
-        <div class="hudmode" id="hudMode"></div>
-      </div>
-      <div class="split h" id="s-bottom"></div>
-      <section class="win" id="w-bottom">
-        <div class="wpane" data-pane="trend" id="pTrend"></div>
-        <div class="wpane" data-pane="tuning" id="pTuning" hidden></div>
-        <div class="wpane" data-pane="alarms" id="pAlarms" hidden></div>
-      </section>
-      <div class="rail h" id="r-bottom"></div>
+<a class="skip" href="#main" data-t="skip">Skip to content</a>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#main">ArmCtrl</a>
+    <nav aria-label="Page">
+      <a href="#how" data-t="navHow">How it works</a>
+      <a href="#safe" data-t="navSafe">Collision protection</a>
+      <a href="#specs" data-t="navSpecs">Specifications</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language / Jezik">
+      <button type="button" data-lang="en" lang="en" aria-pressed="true">English</button><button type="button" data-lang="sl" lang="sl" aria-pressed="false">Slovenščina</button>
     </div>
-    <div class="split v" id="s-code"></div>
-    <section class="win" id="w-code"><div class="wpane" data-pane="code" id="pCode"></div></section>
-    <div class="split v" id="s-right"></div>
-    <aside class="win" id="w-right"><div class="wpane" data-pane="control" id="pControl"></div></aside>
-    <div class="rail v" id="r-right"></div>
-  </main>
+  </div>
+</header>
 
-  <footer>
-    <span class="dot" id="sDot"></span><span id="sState"></span><span id="sTime"></span><span id="sRt"></span>
-    <span class="spacer"></span>
-    <button id="sAlm" title="Open alarms and events"></button>
-  </footer>
-</div>
+<main id="main">
+  <section class="hero wrap">
+    <h1 data-t="h1">Program a robot arm without the robot</h1>
+    <div class="intro">
+      <p data-t="lead">ArmCtrl simulates 6-axis industrial arms in 3D. Write a program, run it, and watch the arm grip, stack and weld.</p>
+      <div class="links">
+        <a class="btn pri" href="app.html" data-t="open">Open in browser</a>
+        <a class="btn" href="https://github.com/davidkokelj/Billy/releases/latest/download/ArmCtrl-Setup.exe" data-t="download">Download for Windows</a>
+      </div>
+    </div>
+  </section>
 
-<div id="start"></div>
-<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="mbox"><h4 id="mTitle"></h4><div id="mBody"></div><div class="mbtns" id="mBtns"></div></div></div>
-<div id="toasts" aria-live="polite"></div>
+  <section class="wrap player" aria-label="Simulations" data-ta="simulations">
+    <div class="tabs" role="tablist" aria-label="Simulations" data-ta="simulations">
+      <button type="button" role="tab" id="tab-pick" aria-controls="stage" aria-selected="true" data-demo="pick" data-t="dPick">Pick and place</button>
+      <button type="button" role="tab" id="tab-pallet" aria-controls="stage" aria-selected="false" tabindex="-1" data-demo="pallet" data-t="dPallet">Palletizing</button>
+      <button type="button" role="tab" id="tab-weld" aria-controls="stage" aria-selected="false" tabindex="-1" data-demo="weld" data-t="dWeld">Welding</button>
+      <button type="button" role="tab" id="tab-shapes" aria-controls="stage" aria-selected="false" tabindex="-1" data-demo="shapes" data-t="dShapes">Drawing shapes</button>
+    </div>
+    <div class="stage" id="stage" role="tabpanel" aria-labelledby="tab-pick">
+      <div class="clip">
+        <video id="film" src="site/media/pick.mp4" poster="site/media/pick.webp" width="1280" height="800" muted loop playsinline preload="auto"></video>
+        <button type="button" class="pause" data-for="film"></button>
+        <p class="fail" hidden data-t="fail">The clip could not be loaded. Reload the page to try again.</p>
+      </div>
+      <div class="code">
+        <div class="chead"><b id="cName">PICK AND PLACE</b><span id="cFrom"></span></div>
+        <ol id="cList" aria-label="Robot program" data-ta="program"></ol>
+        <p class="cfoot" id="cText"></p>
+      </div>
+    </div>
+  </section>
 
-<script src="js/core.js"></script>
-<script src="js/icons.js"></script>
-<script src="js/geom.js"></script>
-<script src="js/robot.js"></script>
-<script src="js/library.js"></script>
-<script src="js/urdf.js"></script>
-<script src="js/store.js"></script>
-<script src="js/kin.js"></script>
-<script src="js/cell.js"></script>
-<script src="js/tools.js"></script>
-<script src="js/collide.js"></script>
-<script src="js/world.js"></script>
-<script src="js/tune.js"></script>
-<script src="js/sim.js"></script>
-<script src="js/config.js"></script>
-<script src="js/warn.js"></script>
-<script src="js/viewer.js"></script>
-<script src="js/program.js"></script>
-<script src="js/lines.js"></script>
-<script src="js/params.js"></script>
-<script src="js/design.js"></script>
-<script src="js/projects.js"></script>
-<script src="js/auth.js"></script>
-<script src="js/programs.js"></script>
-<script src="js/cells.js"></script>
-<script src="js/link.js"></script>
-<script src="js/shell.js"></script>
-<script src="js/trend.js"></script>
-<script src="js/pdf.js"></script>
-<script src="js/export.js"></script>
-<script src="js/alarms.js"></script>
-<script src="js/tuning.js"></script>
-<script src="js/jog.js"></script>
-<script src="js/tree.js"></script>
-<script src="js/move.js"></script>
-<script src="js/demos.js"></script>
-<script src="js/control.js"></script>
-<script src="js/assistant.js"></script>
-<script src="js/editor.js"></script>
-<script src="js/start.js"></script>
-<script src="js/main.js"></script>
+  <section class="wrap how" id="how">
+    <h2 data-t="howH">From an empty floor to a running cell</h2>
+
+    <div class="step robots">
+      <div class="say">
+        <h3 data-t="s1H">Choose a robot</h3>
+        <p data-t="s1P">Four arms are included, shown here at the same scale. You can also import your own 6-axis model as a URDF file.</p>
+      </div>
+      <ul class="lineup">
+        <li><img src="site/media/robot-fanuc.webp" width="560" height="560" alt="" loading="lazy"><b>FANUC LR Mate 200iD/4S</b><span><span data-t="reach">Reach</span> 550 mm, <span data-t="load">payload</span> 4 kg</span></li>
+        <li><img src="site/media/robot-abb.webp" width="560" height="560" alt="" loading="lazy"><b>ABB IRB 120</b><span><span data-t="reach">Reach</span> 580 mm, <span data-t="load">payload</span> 3 kg</span></li>
+        <li><img src="site/media/robot-ur.webp" width="560" height="560" alt="" loading="lazy"><b>Universal Robots UR5e</b><span><span data-t="reach">Reach</span> 850 mm, <span data-t="load">payload</span> 5 kg</span></li>
+        <li><img src="site/media/robot-kuka.webp" width="560" height="560" alt="" loading="lazy"><b>KUKA KR 6 R900</b><span><span data-t="reach">Reach</span> 901 mm, <span data-t="load">payload</span> 6 kg</span></li>
+      </ul>
+    </div>
+
+    <div class="step">
+      <div class="say">
+        <h3 data-t="s2H">Set up the workstation</h3>
+        <p data-t="s2P">Place tables, bins, fences, conveyors and parts around the robot. The workstation is saved with the simulation.</p>
+      </div>
+      <figure><img src="site/media/ui-modeling.webp" width="1440" height="900" loading="lazy" alt="Modeling window with the workstation of the robot" data-tl="aModel"></figure>
+    </div>
+
+    <div class="step">
+      <div class="say">
+        <h3 data-t="s3H">Write the program</h3>
+        <p data-t="s3P">The editor suggests the next line and marks mistakes while you type. It opens in its own window, so it fits on a second screen.</p>
+      </div>
+      <figure><img src="site/media/ui-programming.webp" width="1440" height="900" loading="lazy" alt="Programming window with a robot program" data-tl="aProg"></figure>
+    </div>
+
+    <div class="step">
+      <div class="say">
+        <h3 data-t="s4H">Run it and measure</h3>
+        <p data-t="s4P">Record position, speed and torque of every axis while the program runs. Export the curves as PDF, CSV, JSON or an image.</p>
+      </div>
+      <figure><img src="site/media/ui-trend.webp" width="1440" height="900" loading="lazy" alt="Main window with recorded curves of the axes" data-tl="aTrend"></figure>
+    </div>
+  </section>
+
+  <section class="safe" id="safe">
+    <div class="wrap">
+      <div class="say">
+        <h2 data-t="safeH">It stops before it touches</h2>
+        <p data-t="safeP">ArmCtrl measures the distance between the arm, the tool and everything around it. When they get too close, the arm brakes and a red area shows where.</p>
+      </div>
+      <div class="clip">
+        <video id="stop" src="site/media/stop.mp4" poster="site/media/stop.webp" width="1280" height="800" muted loop playsinline preload="none"></video>
+        <button type="button" class="pause" data-for="stop"></button>
+        <p class="fail" hidden data-t="fail">The clip could not be loaded. Reload the page to try again.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap specs" id="specs">
+    <h2 data-t="specH">Specifications</h2>
+    <dl>
+      <div><dt data-t="k1">Motion physics</dt><dd data-t="v1">Calculated 2,000 times per second, with weight, inertia and friction</dd></div>
+      <div><dt data-t="k2">Axis control</dt><dd data-t="v2">1,000 times per second, as PID or industrial cascade, with auto-tune</dd></div>
+      <div><dt data-t="k3">Movements</dt><dd data-t="v3">Joint, straight line, circular and relative</dd></div>
+      <div><dt data-t="k4">Program logic</dt><dd data-t="v4">Program calls, jumps with conditions, counters, timers and shifts</dd></div>
+      <div><dt data-t="k5">Tools</dt><dd data-t="v5">Gripper and welding torch, each with its own tool centre point</dd></div>
+      <div><dt data-t="k6">Coordinate systems</dt><dd data-t="v6">Base, tool and up to nine user frames</dd></div>
+      <div><dt data-t="k7">Model import</dt><dd data-t="v7">URDF with STL or OBJ, for arms with 6 axes</dd></div>
+      <div><dt data-t="k8">User levels</dt><dd data-t="v8">Operator, and engineer with a password</dd></div>
+      <div><dt data-t="k9">Your data</dt><dd data-t="v9">Simulations and programs are stored on your computer</dd></div>
+      <div><dt data-t="k10">You need</dt><dd data-t="v10">A computer with a current browser, or 64-bit Windows 10 or 11</dd></div>
+    </dl>
+  </section>
+
+  <section class="wrap end">
+    <h2 data-t="endH">Start with a ready-made simulation</h2>
+    <p data-t="endP">Every simulation on this page is included. Open one, press Run, then change it.</p>
+    <div class="links">
+      <a class="btn pri" href="app.html" data-t="open">Open in browser</a>
+      <a class="btn" href="https://github.com/davidkokelj/Billy/releases/latest/download/ArmCtrl-Setup.exe" data-t="download">Download for Windows</a>
+    </div>
+    <p class="note" data-t="note">Windows may show a warning at the first start, because the program isn't signed. The browser version needs no installation.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p data-t="legal">The robot models are approximations from public data. ArmCtrl is not connected with FANUC, ABB, Universal Robots or KUKA.</p>
+    <a href="https://github.com/davidkokelj/Billy" data-t="source">Source code on GitHub</a>
+  </div>
+</footer>
+<script src="site/demos.js"></script>
+<script src="site/site.js"></script>
 </body>
 </html>

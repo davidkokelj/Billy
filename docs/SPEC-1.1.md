@@ -57,7 +57,7 @@ host.call(cmd, args) -> Promise<{ ok:true, ... } | { ok:false, error }>
 **App.Editor** (editor.js, agent A): `build(el, { host, standalone })`, `open(id)`, `focus()`. `App.Auth` (auth.js, integrator; loaded in both windows): `modal, closeModal, confirm, isEng, requireEng` with the same signatures as App.Shell's. The editor uses App.Auth, never App.Shell.
 
 ## Window structure (integrator)
-`index.html`: `App.Tree.build(treeEl, runEl)`, `App.Control.build(el)`, `App.Trend.build(el)`, `App.Tuning.build(el)`, `App.Alarms.build(el)`, `App.Editor.build(el, {host: App.ProgHost, standalone: false})`.
+`app.html`: `App.Tree.build(treeEl, runEl)`, `App.Control.build(el)`, `App.Trend.build(el)`, `App.Tuning.build(el)`, `App.Alarms.build(el)`, `App.Editor.build(el, {host: App.ProgHost, standalone: false})`.
 `programming.html` + `js/programming.js` (agent A): the editor alone. `App.Shell.openWindow('left'|'right'|'bottom'|'code', tab?)`; bottom tabs `trend tuning alarms`. `App.Shell.tabVisible(window, tab)`: skip drawing while false.
 `App.Shell.openProgramming(id?)` opens the docked programming window; `App.Shell.popOut()` moves it to its own window.
 `App.toast(text, kind, ms)`, `App.saveText(name, textOrBlob, mime, ext) -> Promise<filename|null>`, `App.pickFiles`.

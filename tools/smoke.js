@@ -57,7 +57,7 @@ async function evaluate(page, expression) {
 }
 
 async function main() {
-  const page = await find('index.html');
+  const page = await find('app.html');
   const r = await evaluate(page, TEST);
   console.log(r);
   if (!(r.simTime > 0) || !['run', 'end'].includes(r.state) || !r.saved || r.alarms.length) throw new Error('the simulation did not run correctly: ' + JSON.stringify(r));
