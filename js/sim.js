@@ -45,7 +45,8 @@
   }
 
   class Sim {
-    constructor(rb, cfg, payload = 0) {
+    // opt: { cell, tools, tool } workstation, list of tools and active tool number (all optional)
+    constructor(rb, cfg, payload = 0, opt = {}) {
       this.rb = rb; this.n = rb.n;
       this.cfg = cfg.map(c => Object.assign({}, c));
       this.payload = payload;
@@ -54,11 +55,78 @@
       this.alarms = []; this.events = []; this.alarmSeq = 0;
       this.rec = { t: new Float64Array(CAP), d: new Float32Array(CAP * this.n * NF), head: 0, count: 0 };
       this.stepResult = null; this.control = 'pid'; this.lastLimit = null; this.tune = null;
-      this.col = new App.Collide.Model(rb);
+      this.world = new App.World(rb, opt.cell, opt.tools, opt.tool); this.world.sim = this;
+      this.jog = null; // motion by hand, see js/jog.js
+      this.col = new App.Collide.Model(rb); this.col.setWorld(this.world);
+      this.hit = null; this.limitHit = []; // last collision and soft limits that ended a motion, see refused() and atLimit()
+      this.col.onHit = (p, q) => { if (!this.quiet) this.refused(p, q); };
       this.applyDynamics();
       this.reset(true);
     }
-    applyDynamics() { RB.setDynamics(this.rb, this.cfg.map(c => c.mass), this.payload); }
+    applyDynamics() { this.loadRev = this.world.loadRev; RB.setDynamics(this.rb, this.cfg.map(c => c.mass), this.payload, this.world.loads()); }
+    // the weight at the flange changed (tool, held part): the controllers take the new weight over at once
+    reload() {
+      const q = Array.from(this.q), g0 = RB.gravity(this.rb, q);
+      this.applyDynamics();
+      RB.gravity(this.rb, q).forEach((g, k) => {
+        const s = this.ax[k], c = this.cfg[k], d = g - g0[k];
+        if (c.ki > 0) s.I = clamp(s.I + d / c.ki, -c.maxTorque / c.ki, c.maxTorque / c.ki);
+        s.Iv = clamp(s.Iv + d * (1 - c.tff / 100), -c.maxTorque, c.maxTorque); s.uf += d;
+      });
+    }
+
+    // ---------- workstation and tool ----------
+    // error text while the tool or the workstation may not be changed, or null
+    locked() {
+      if (this.jog) return 'The arm is being moved by hand.';
+      if (this.ext) return 'A program is running.';
+      if (this.tune) return 'Auto-tune is running.';
+      if (this.ax.some(a => a.step)) return 'A test is running.';
+      if (this.running && (this.ax.some(a => a.refv !== 0) || this.qd.some(v => Math.abs(v) * R2D > 0.2))) return 'Wait until the arm stands still.';
+      return null;
+    }
+    changed(what) { this.reload(); this.lim = null; if (what) this.log('EVENT', -1, what); App.emit('tool'); }
+    toolText() { const w = this.world; return `Tool ${w.toolNo}${w.tool ? ` (${w.tool.name})` : ' (flange)'} is active`; }
+    // tool change of a running program: no question whether the arm is busy
+    changeTool(n) {
+      const old = this.world.toolNo, e = this.world.changeAt(this.col, n, Array.from(this.q)); if (e) return e;
+      if (n !== old) this.changed(this.toolText());
+      return null;
+    }
+    // tool change by hand; reset() returns to this tool
+    setTool(n) {
+      const e = (n !== this.world.toolNo && this.locked()) || this.changeTool(n); if (e) return e;
+      this.world.startTool = n;
+      return null;
+    }
+    setTools(list) {
+      const e = App.Tools.validate(list) || this.locked() || this.world.setTools(list); if (e) return e;
+      this.changed('Tools changed');
+      return null;
+    }
+    setCell(cell) {
+      const e = App.Cell.validate(cell) || this.locked(); if (e) return e;
+      const c = App.Cell.clean(cell);
+      if (JSON.stringify(c.objects) === JSON.stringify(this.world.cell.objects)) { this.world.cell = c; this.world.touch(); this.changed(); return null; } // only the name or frames: parts, seams and the gripper stay as they are
+      const n = this.world.toolNo, start = this.world.startTool;
+      this.world.startTool = n; this.world.setCell(cell); this.world.startTool = start;
+      this.changed();
+      return null;
+    }
+    // Independent copy for calculating motions beforehand: first argument of App.Program.plan. q: joint angles [deg], default: present setpoints
+    planner(q) {
+      const rb = Object.assign({}, this.rb, { scratch: null, _chain: null }), world = this.world.fork(rb), col = this.col.fork(rb, world), rad = a => a.map(x => x * D);
+      let now = Array.from(q || this.ax.map(a => a.ref));
+      const p = { rb, n: this.n, cfg: this.cfg.map(c => Object.assign({}, c)), col, world, lower: this.lower, 
+        // a new pose of the arm lets waiting parts of a conveyor go on
+        get q() { return now; }, set q(v) { now = v; world.settle(rad(v)); },
+        // setTool: only for calculating with another tool; change: like TOOL in a program, with the room for it
+        setTool: n => world.setTool(n), change: n => world.changeAt(col, n, rad(p.q)),
+        hand: open => (open && !world.ready('gripper') && world.openHits(col, rad(p.q))) || world.handNow(open, rad(p.q)), setArc: on => world.setArc(on), frame: ref => world.frame(ref, rad(p.q)) };
+      if (world.holding) world.holding.T = App.Tf.compose(world.flange(rad(p.q)).body, world.rel);
+      world.settle(rad(now));
+      return p;
+    }
 
     // ---------- events & alarms ----------
     log(sev, axis, msg) {
@@ -73,6 +141,8 @@
       if (a && a.active) return;
       if (a) { a.active = true; a.acked = false; a.msg = msg; a.wall = new Date(); a.t = this.t; }
       else { a = { id: ++this.alarmSeq, key, type, axis, sev, msg, active: true, acked: false, wall: new Date(), t: this.t }; this.alarms.unshift(a); }
+      if (type === 'PROG') this.limitText(msg);
+      if (type === 'SOFTLIM') this.atLimit(axis, this.q[axis] * R2D < this.cfg[axis].minDeg ? 'lo' : 'hi');
       this.log(sev, axis, msg);
       App.emit('alarms');
     }
@@ -96,6 +166,25 @@
     activeAlarms() { return this.alarms.filter(a => a.active).length; }
     axisAlarm(k) { return this.alarms.some(a => a.axis === k && a.active && a.sev === 'ALARM'); }
 
+    // ---------- where motions end ----------
+    // A collision stopped or refused a motion. hit = { pair, kind, t, wall, q }: q [rad] is the pose in which the pair is too close (for App.Collide where()).
+    // Collisions that a program or a motion by hand finds while planning with sim.col come here by themselves (col.onHit); questions
+    // that aren't motions use sim.planner(), whose collision model doesn't report.
+    refused(pair, q, kind = 'refused') {
+      this.hit = { pair, kind, t: this.t, wall: performance.now(), q: Array.from(q) };
+      if (this.hitDue) return;
+      this.hitDue = true; Promise.resolve().then(() => { this.hitDue = false; App.emit('hit'); }); // once for several findings
+    }
+    // axis k was stopped, cut off or refused at its soft limit; side 'lo' | 'hi'
+    atLimit(k, side) { this.limitHit[k] = { side, wall: performance.now() }; }
+    // the same from the message of a program or of a motion by hand
+    limitText(msg) {
+      const m = /J(\d+) is at its soft limit \(|outside the soft limits of J(\d+) \(([-−]?[\d.]+)/.exec(msg || ''); if (!m) return;
+      const k = +(m[1] || m[2]) - 1, c = this.cfg[k]; if (!c) return;
+      const v = m[3] != null ? Number(m[3].replace('−', '-')) : this.ax[k].ref;
+      this.atLimit(k, v - c.minDeg < c.maxDeg - v ? 'lo' : 'hi');
+    }
+
     // ---------- state control ----------
     bumplessIntegrators() {
       const g = RB.gravity(this.rb, Array.from(this.q));
@@ -115,10 +204,13 @@
       this.log('EVENT', -1, `Control type: ${kind === 'cascade' ? 'industrial cascade' : 'single-loop PID'}`);
     }
     reset(silent) {
-      const home = this.rb.home;
+      const home = this.rb.home, tool = this.world.toolNo;
       if (this.onAbort) this.onAbort('reset');
+      if (this.jog) this.jog.abort('reset');
       this.endTune('reset');
       this.ext = false; this.guard = false; this.lim = null;
+      if (this.hit) { this.hit = null; App.emit('hit'); }
+      this.limitHit = [];
       this.t = 0; this.acc = 0; this.ticks = 0;
       this.running = false;
       this.ax = this.cfg.map((c, k) => {
@@ -128,12 +220,14 @@
       });
       this.cfg.forEach((c, k) => { c.sp = this.ax[k].target; });
       this.qPrev.set(this.q);
+      this.world.reset(); this.applyDynamics();
       this.bumplessIntegrators();
       this.rec.head = 0; this.rec.count = 0;
       this.alarms.filter(a => a.active && a.type !== 'ESTOP').forEach(a => { a.active = false; });
       this.alarms = this.alarms.filter(a => a.active || !a.acked);
       if (!silent) this.log('EVENT', -1, 'Simulation reset to home position');
       App.emit('alarms');
+      if (this.world.toolNo !== tool) App.emit('tool');
     }
     start() {
       if (this.estop) return 'Release the E-STOP first.';
@@ -146,6 +240,8 @@
     stop() {
       if (!this.running) return;
       this.abortStep('simulation stopped'); this.endTune('simulation stopped');
+      if (this.jog) this.jog.abort('simulation stopped');
+      this.world.setArc(false);
       this.running = false;
       this.log('EVENT', -1, 'Simulation stopped');
     }
@@ -154,6 +250,8 @@
       if (on) {
         this.abortStep('E-STOP'); this.endTune('E-STOP');
         if (this.onAbort) this.onAbort('E-STOP');
+        if (this.jog) this.jog.abort('E-STOP');
+        this.world.setArc(false);
         this.ext = false;
         this.estop = true; this.running = false;
         this.qd.fill(0); this.tau.fill(0);
@@ -173,6 +271,7 @@
       if (this.tune || !Number.isFinite(deg)) return this.ax[k].target;
       let v = clamp(deg, c.minDeg, c.maxDeg);
       this.lastLimit = v !== deg ? 'soft limit' : null;
+      if (deg <= c.minDeg) this.atLimit(k, 'lo'); else if (deg >= c.maxDeg) this.atLimit(k, 'hi');
       const r = this.sweep(k, v);
       if (r) { v = r.deg; this.lastLimit = r.why; }
       this.ax[k].target = v; c.sp = v;
@@ -180,9 +279,10 @@
     }
 
     // ---------- collisions ----------
+    fine(k) { return Math.min(2, 1 / this.col.steps()[k]); } // greatest step for checking a move of axis k [deg]
     // moves axis k in thought from its present position to `to` [deg]; returns { deg: last free position, why } or null when free
-    sweep(k, to) {
-      const q = Array.from(this.q), q0 = q[k], q1 = to * D, lim = this.col.limits(q, App.Collide.PLAN), n = Math.ceil(Math.abs(q1 - q0) / (2 * D));
+    sweep(k, to, step = this.fine(k)) {
+      const q = Array.from(this.q), q0 = q[k], q1 = to * D, lim = this.col.limits(q, App.Collide.PLAN), n = Math.ceil(Math.abs(q1 - q0) / (step * D));
       const at = f => { q[k] = q0 + (q1 - q0) * f; return this.col.hit(q, lim); };
       for (let i = 1; i <= n; i++) {
         let p = at(i / n);
@@ -195,33 +295,56 @@
       return null;
     }
     // range of axis k that is free from the present position, all other axes standing still [deg]
-    safeRange(k) {
-      const c = this.cfg[k], a = this.sweep(k, c.minDeg), b = this.sweep(k, c.maxDeg);
+    safeRange(k, step = 2) {
+      this.quiet = true; // a question, not a motion
+      const c = this.cfg[k], a = this.sweep(k, c.minDeg, step), b = this.sweep(k, c.maxDeg, step);
+      this.quiet = false;
       return { lo: a ? a.deg : c.minDeg, hi: b ? b.deg : c.maxDeg, loWhy: a ? a.why : 'soft limit', hiWhy: b ? b.why : 'soft limit' };
     }
     busy() {
       if (this.estop) return 'Release the E-STOP first.';
       if (!this.running) return 'Start the simulation first.';
+      if (this.jog) return 'The arm is being moved by hand.';
       if (this.ext) return 'A program is running.';
       if (this.tune) return 'Auto-tune is running.';
       if (this.ax.some(a => a.step)) return 'A test is already running.';
       const m = this.ax.findIndex(a => a.mode !== 'AUTO');
       return m >= 0 ? `J${m + 1} is in MANUAL mode. Switch it to AUTO first.` : null;
     }
+    // Checks a move of all axes [deg] that starts at from with the speeds v (null = at rest), without starting it: { pair, q [rad] } where
+    // links would touch, or null. Looks at every 1.5° and at where the axes would come to rest if they braked there, because the
+    // protection does the same.
+    wayTo(from, v, to) {
+      const col = this.col, q0 = from.map(x => x * D), PLAN = App.Collide.PLAN, was = this.quiet, per = col.steps(), S = from.map((x, k) => ({ ref: x, refv: v ? v[k] : 0, target: to[k] }));
+      this.quiet = true; // the caller reports
+      try {
+        const lim = col.limits(q0, PLAN), end = col.limits(q0, PLAN / 3), T = col.pose(q0);
+        // links that are close to each other by design have no planning clearance of their own
+        col.pairs.forEach((p, i) => { if (p.e == null && p.m < App.Collide.MARGIN && lim[i] >= p.m) { const m = p.m * 1.6; if (col.pairDist(p, T, m) > m) { lim[i] = m; end[i] = p.m * 1.25; } } });
+        let last = from;
+        for (let i = 0; i < 60000; i++) {
+          S.forEach((x, k) => this.profile(x, this.cfg[k], 0.002));
+          const done = S.every(x => x.ref === x.target);
+          if (!done && S.reduce((a, x, k) => a + per[k] * Math.abs(x.ref - last[k]), 0) < 0.8 && !S.some((x, k) => Math.abs(x.ref - last[k]) > 1.2)) continue;
+          last = S.map(x => x.ref);
+          for (const [f, l] of done ? [[0, lim]] : [[0, lim], [0.5, end], [1, end]]) {
+            const q = S.map((x, k) => (x.ref + f * x.refv * Math.abs(x.refv) / (2 * this.cfg[k].maxAccel)) * D), pair = col.hit(q, l);
+            if (pair) return { pair, q };
+          }
+          if (done) return null;
+        }
+        return { pair: null, q: null };
+      } finally { this.quiet = was; }
+    }
     // point-to-point move of all axes; the move is calculated beforehand and refused when links would touch
     moveTo(deg) {
       const e = this.busy(); if (e) return e;
       for (let k = 0; k < this.n; k++) {
         const c = this.cfg[k];
-        if (!(deg[k] >= c.minDeg - 1e-6 && deg[k] <= c.maxDeg + 1e-6)) return `J${k + 1}: ${Number(deg[k]).toFixed(1)}° is outside the soft limits (${c.minDeg}° to ${c.maxDeg}°).`;
+        if (!(deg[k] >= c.minDeg - 1e-6 && deg[k] <= c.maxDeg + 1e-6)) { this.atLimit(k, deg[k] < c.minDeg ? 'lo' : 'hi'); return `J${k + 1}: ${Number(deg[k]).toFixed(1)}° is outside the soft limits (${c.minDeg}° to ${c.maxDeg}°).`; }
       }
-      const lim = this.col.limits(Array.from(this.q), App.Collide.PLAN), S = this.ax.map((s, k) => ({ ref: s.ref, refv: s.refv, target: deg[k] })), h = 0.004;
-      for (let i = 0; i < 30000; i++) {
-        S.forEach((s, k) => this.profile(s, this.cfg[k], h));
-        const done = S.every(s => s.ref === s.target);
-        if (i % 5 === 0 || done) { const p = this.col.hit(S.map(s => s.ref * D), lim); if (p) return `${this.col.text(p)} on the way. Move the axes one by one or over another position.`; }
-        if (done) break;
-      }
+      const w = this.wayTo(this.ax.map(s => s.ref), this.ax.map(s => s.refv), deg);
+      if (w) { if (w.pair) this.refused(w.pair, w.q); return w.pair ? `${this.col.text(w.pair)} on the way. Move the axes one by one or over another position.` : 'The move takes too long.'; }
       deg.forEach((v, k) => { this.ax[k].target = v; this.cfg[k].sp = v; });
       return null;
     }
@@ -238,10 +361,10 @@
       const n = this.n, q = this.q, qd = this.qd;
       let vmax = 0; for (let k = 0; k < n; k++) vmax = Math.max(vmax, Math.abs(qd[k]) * R2D, Math.abs(this.ax[k].refv));
       if (vmax < 0.2) { this.lim = null; this.guard = false; return; }
-      if (!this.lim) this.lim = this.col.limits(Array.from(this.qPrev));
+      if (this.col.sync() || !this.lim) this.lim = this.col.limits(Array.from(this.qPrev)); // also after a part was gripped or put down
       // last barrier: brakes on while there is still a gap (links never touch)
-      const now = this.col.hit(Array.from(q, (x, k) => x + qd[k] * 0.006), this.lim, 0.35);
-      if (now) { this.brake(now); return; }
+      const soon = Array.from(q, (x, k) => x + qd[k] * 0.006), now = this.col.hit(soon, this.lim, 0.35);
+      if (now) { this.refused(now, soon, 'stopped'); this.brake(now); return; }
       if (this.guard) return;
       // braking path of the setpoints and of the arm itself
       const ends = [[], []];
@@ -252,9 +375,10 @@
         const own = q[k] + qd[k] * (0.012 + (checked || follows ? 0 : Math.abs(qd[k]) * R2D / (2 * a)));
         ends[0].push(own); ends[1].push(checked || s.mode === 'MAN' ? own : (s.ref + s.refv * Math.abs(s.refv) / (2 * a)) * D);
       }
-      let near = null;
-      for (const e of this.ext ? [ends[0]] : ends) for (const f of [1, 0.5]) near = near || this.col.hit(e.map((x, k) => q[k] + (x - q[k]) * f), this.lim);
+      let near = null, at = null;
+      for (const e of this.ext ? [ends[0]] : ends) for (const f of [1, 0.5]) if (!near) { at = e.map((x, k) => q[k] + (x - q[k]) * f); near = this.col.hit(at, this.lim); }
       if (!near) return;
+      this.refused(near, at, 'stopped');
       this.guard = true;
       this.halt('collision protection');
       this.raise('COLL', -1, 'ALARM', `Motion stopped: ${this.col.text(near)}`); this.clear('COLL', -1);
@@ -263,6 +387,8 @@
     halt(reason) {
       this.abortStep(reason); this.endTune(reason);
       if (this.onAbort) this.onAbort(reason);
+      if (this.jog) this.jog.abort(reason);
+      this.world.setArc(false);
       this.ext = false;
       this.ax.forEach((s, k) => {
         if (s.mode === 'MAN') { this.setMode(k, 'AUTO'); s.refv = clamp(this.qd[k] * R2D, -this.hw[k].vel, this.hw[k].vel); }
@@ -322,6 +448,7 @@
       if (!(Math.abs(step) > 0)) return 'The size must not be zero.';
       if (!(dur >= 0.2 && dur <= 30)) return 'Duration must be between 0.2 s and 30 s.';
       const p0 = this.q[k] * R2D;
+      if (p0 + step < c.minDeg || p0 + step > c.maxDeg) this.atLimit(k, step < 0 ? 'lo' : 'hi');
       if (p0 + step < c.minDeg || p0 + step > c.maxDeg) return `Target ${(p0 + step).toFixed(1)}° is outside the soft limits of J${k + 1}.`;
       // a raw step overshoots: keep 15 % more room (at most 10°)
       const over = kind === 'step' ? Math.sign(step) * Math.min(10, Math.abs(step) * 0.15) : 0, hit = this.sweep(k, clamp(p0 + step + over, c.minDeg, c.maxDeg));
@@ -378,7 +505,7 @@
     // The axis swings a few degrees with two frequencies; torque = J a + B w + C sign(w) + g0 + g1 (q - q0) is fitted.
     startTune(k) {
       const e = this.busy(); if (e) return e;
-      const c = this.cfg[k], p0 = this.q[k] * R2D, r = this.safeRange(k);
+      const c = this.cfg[k], p0 = this.q[k] * R2D, r = this.safeRange(k, this.fine(k));
       const room = Math.min(p0 - r.lo, r.hi - p0) - 1;
       const A = Math.min(6, room, 6 * c.maxAccel / 380, 6 * c.maxSpeed / 45);
       if (!(A >= 1)) return `J${k + 1} needs at least 2° of free travel in both directions. Move it away from ${p0 - r.lo < r.hi - p0 ? r.loWhy === 'soft limit' ? 'the soft limit' : 'the obstacle' : r.hiWhy === 'soft limit' ? 'the soft limit' : 'the obstacle'} first.`;
@@ -429,7 +556,10 @@
       const n = this.n, q = this.q, qd = this.qd, tau = this.tau, rb = this.rb;
       // program runner (sets ref / refv of all axes while it owns them: this.ext)
       if (this.hook) this.hook(this);
+      const jog = this.jog;
+      if (jog) { jog.update(this); if (jog !== this.jog) this.limitText(jog.why); }
       if (!this.running) return;
+      if (this.world.loadRev !== this.loadRev) this.reload();
       if (this.tune) this.tuneRef();
       if (this.ticks % 4 === 0) { this.protect(); if (!this.running) return; }
       const L = RB.massMatrix(rb, q), b0 = RB.bias(rb, q, qd), cas = this.control === 'cascade';
@@ -498,6 +628,8 @@
         this.raise('DYN', k, 'ALARM', `Simulation unstable on J${k + 1} — check the gains, friction and motor inertia; simulation stopped`);
         this.abortStep('instability'); this.endTune('instability');
         if (this.onAbort) this.onAbort('instability');
+        if (this.jog) this.jog.abort('instability');
+        this.world.setArc(false);
         this.ext = false;
         this.ax.forEach((s, i) => { const pv = q[i] * R2D; s.ref = pv; s.refv = 0; s.target = clamp(pv, this.cfg[i].minDeg, this.cfg[i].maxDeg); this.cfg[i].sp = s.target; });
         this.bumplessIntegrators();
@@ -506,6 +638,7 @@
       if (this.tune) this.tuneSample(w0);
       this.qPrev.set(q);
       this.t += DT; this.ticks++;
+      this.world.update(this);
       // step test sampling
       this.ax.forEach((s, k) => {
         if (!s.step) return;

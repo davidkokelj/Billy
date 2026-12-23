@@ -6,6 +6,7 @@
   const ENVS = ['studio', 'workshop', 'dark'], SPEEDS = [25, 50, 100];
   const ID_RE = /^[A-Za-z0-9_.-]{1,100}$/, POS_RE = /^P\d{3}$/;
   const THUMB_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+  const DEMO_RE = /^[A-Za-z0-9_-]{1,40}$/; // demo program that is made when the simulation is opened the first time
   const CTRL_RE = /[\u0000-\u001f\u007f]/;
   const JOINT_TYPES = ['revolute', 'continuous', 'fixed'];
 
@@ -86,7 +87,7 @@
     if (!isId(o.robotId)) return 'The robot model id is not valid.';
     if (!text(o.robotName, 200)) return 'The robot model name is not valid.';
     if (!isDate(o.createdAt) || !isDate(o.modifiedAt)) return 'The dates are not valid.';
-    if (!ENVS.includes(o.env)) return 'The environment is not known.';
+    if (!ENVS.includes(o.env)) return 'The simulation file has an unknown setting (env).';
     if (!num(o.payload, 0, 1000)) return 'The payload must be between 0 and 1000 kg.';
     if (!Array.isArray(o.lengths) || o.lengths.length !== N + 1 || !o.lengths.every(x => x === null || num(x, 0.1, 100000))) return 'The link lengths are not valid.';
     if (o.axes != null) {
@@ -96,7 +97,12 @@
     if (o.control != null && !CONTROLS.includes(o.control)) return 'The control type is not known.';
     if (!SPEEDS.includes(o.speedPct)) return 'The speed limit must be 25, 50 or 100 %.';
     if (typeof o.demo !== 'boolean') return 'The program option is not valid.';
+    if (o.demoId != null && !(typeof o.demoId === 'string' && DEMO_RE.test(o.demoId))) return 'The demo program is not valid.';
     if (o.program != null) { const e = programError(o.program); if (e) return e; }
+    // workstation and tools (version 1.2, optional)
+    if (o.cell != null) { const e = App.Cell.validate(o.cell); if (e) return e; }
+    if (o.tools != null) { const e = App.Tools.validate(o.tools); if (e) return e; }
+    if (o.tool != null && !(Number.isInteger(o.tool) && o.tool >= 0 && o.tool <= (o.tools || []).length)) return 'The active tool does not exist.';
     if (o.thumb != null && o.thumb !== '' && !(typeof o.thumb === 'string' && o.thumb.length <= 4e6 && THUMB_RE.test(o.thumb))) return 'The preview picture is not valid.';
     return null;
   }
@@ -113,9 +119,9 @@
         a.mode = 'AUTO'; // never restore MANUAL: an axis with 0 % output would fall
         return a;
       }) : null,
-      speedPct: o.speedPct, demo: o.demo, control: o.control || 'pid',
+      speedPct: o.speedPct, demo: o.demo, demoId: o.demoId || null, control: o.control || 'pid',
       program: o.program ? { id: o.program.id || null, name: o.program.name, src: o.program.src, pos: Object.fromEntries(Object.keys(o.program.pos).map(k => [k, o.program.pos[k].slice()])) } : null,
-      thumb: o.thumb || null,
+      thumb: o.thumb || null, cell: o.cell ? App.Cell.clean(o.cell) : null, tools: App.Tools.clean(o.tools), tool: o.tool || 0,
     };
   }
   function checked(o) { const e = validate(o); if (e) throw new Error(e); return clean(o); }
@@ -210,8 +216,10 @@
   function checkDef(def) { try { readDef(def); return null; } catch (e) { return e.message; } }
 
   // ---------- files ----------
-  function toFile(record, def) {
+  // subs: the programs that the program of the simulation calls; they travel with the file
+  function toFile(record, def, subs) {
     const o = checked(record);
+    if (subs && subs.length) o.subs = subs.map(p => ({ name: p.name, src: p.src, pos: p.pos }));
     if (def && def.source === 'urdf') {
       const d = readDef(def);
       d.bodies.forEach(b => b.visuals.forEach(v => { v.pos = encodeF32(v.pos); v.nrm = encodeF32(v.nrm); }));
@@ -227,14 +235,28 @@
     const record = checked(o);
     record.id = newId();
     record.modifiedAt = new Date().toISOString();
+    let subs = [];
+    if (o.subs != null) {
+      if (!Array.isArray(o.subs) || o.subs.length > 200) throw new Error('The called programs in the file are not valid.');
+      subs = o.subs.map(p => {
+        const e = isObj(p) && App.Programs.nameError(p.name) ? 'The program name is not valid.' : programError(p);
+        if (e) throw new Error('A called program in the file is damaged. ' + e);
+        return { name: p.name, src: p.src, pos: Object.fromEntries(Object.keys(p.pos).map(k => [k, p.pos[k].slice()])) };
+      });
+    }
     let def = null;
     if (!isLib(record.robotId) && o.robotDef != null) {
       def = readDef(o.robotDef);
       if (def.id !== record.robotId) throw new Error('The robot model in the file does not belong to the simulation.');
     }
     const used = (isLib(record.robotId) && App.Library.get(record.robotId)) || (App.Session && App.Session.getDef(record.robotId)) || def;
+    // the wrist of the FANUC was longer before version 1.2: a tool length that was allowed then becomes the longest one of today, as on opening
+    if (record.robotId === 'fanuc-lrmate-200id-4s' && used) {
+      const l = App.Design.links(used, null)[N], v = record.lengths[N];
+      if (v !== null && v > l.max && v <= 160.1) record.lengths[N] = l.max;
+    }
     if (used) { const e = robotError(record, used); if (e) throw new Error(e); }
-    return { record, def };
+    return { record, def, subs };
   }
 
   // ---------- API ----------
@@ -254,11 +276,12 @@
     get: async id => (await tx('readonly', s => s.get(id))) || null,
     async put(record) { const r = checked(record); await tx('readwrite', s => s.put(r)); return r; },
     remove: id => tx('readwrite', s => s.delete(id)),
-    create({ name, robotId, robotName, env = 'studio', payload = 0, speedPct = 50, demo = true }) {
+    create({ name, robotId, robotName, env = 'studio', payload = 0, speedPct = 50, demo = true, demoId = null, cell = null, tools = [], tool = 0 }) {
       const now = new Date().toISOString();
       return {
         format: FORMAT, version: VERSION, id: newId(), name: String(name).trim(), robotId, robotName, createdAt: now, modifiedAt: now,
-        env, payload, lengths: new Array(N + 1).fill(null), axes: null, speedPct, demo: !!demo, program: null, thumb: null,
+        env, payload, lengths: new Array(N + 1).fill(null), axes: null, speedPct, demo: !!demo, demoId, program: null, thumb: null,
+        cell: cell ? App.Cell.clean(cell) : null, tools: App.Tools.clean(tools), tool,
       };
     },
     // stored immediately, returns the copy

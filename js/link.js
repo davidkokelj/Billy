@@ -2,9 +2,11 @@
 // The simulator serves its program host; the other window gets a proxy with the same interface.
 'use strict';
 (function () {
-  const CHANNEL = 'armctrl-link', TIMEOUT = 4000, CHECK_TIMEOUT = 30000, LOST = 3000; // [ms]; the dry run of a long program takes longer
-  const CMDS = ['load', 'run', 'hold', 'stop', 'pose', 'goto', 'check'];
-  const OFFLINE = { online: false, robotId: null, robotName: '', programId: null, state: 'idle', active: false, line: -1, msg: '', simRunning: false, estop: false, replay: false };
+  const CHANNEL = 'armctrl-link', TIMEOUT = 4000, LOST = 3000; // [ms]
+  const SLOW = { check: 40000, solve: 10000, configs: 10000, run: 10000, load: 10000, setCell: 10000 }; // commands that calculate or read the library
+  const CMDS = ['load', 'run', 'hold', 'stop', 'pose', 'goto', 'check', 'solve', 'xyz', 'scene', 'cell', 'setCell', 'configs'];
+  const OFFLINE = { online: false, robotId: null, robotName: '', programId: null, state: 'idle', active: false, line: -1, msg: '', simRunning: false, estop: false, replay: false,
+    curId: null, ids: [], note: '', tool: 0, tools: [], frames: [], cell: null };
   const uid = () => { const r = new Uint32Array(2); crypto.getRandomValues(r); return r[0].toString(36) + r[1].toString(36); };
 
   // ---------- simulator side ----------
@@ -74,7 +76,7 @@
         const b = best();
         if (!b || !b.on) return Promise.resolve({ ok: false, error: 'Simulator not connected. Open a simulation in ArmCtrl.' });
         return new Promise(res => {
-          const id = ++n, timer = setTimeout(() => { wait.delete(id); res({ ok: false, error: 'The simulator does not answer.' }); }, cmd === 'check' ? CHECK_TIMEOUT : TIMEOUT);
+          const id = ++n, timer = setTimeout(() => { wait.delete(id); res({ ok: false, error: 'The simulator does not answer.' }); }, Object.prototype.hasOwnProperty.call(SLOW, cmd) ? SLOW[cmd] : TIMEOUT);
           wait.set(id, r => { clearTimeout(timer); res(r); });
           try { ch.postMessage({ t: 'req', id, from: me, to: b.id, cmd, args }); } catch (e) { clearTimeout(timer); wait.delete(id); res({ ok: false, error: 'The command could not be sent.' }); }
         });

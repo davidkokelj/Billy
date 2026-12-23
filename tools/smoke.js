@@ -26,6 +26,16 @@ const TEST2 = `(async () => {
   return { online: s.online, robot: s.robotName, pose: pose.ok, programs: list.length };
 })()`;
 
+// the workstation window: opened from the simulator, shows the workstation of the open simulation
+const TEST3 = `(async () => {
+  const W = ms => new Promise(r => setTimeout(r, ms));
+  for (let i = 0; i < 40 && !(window.App && App.Link && App.Cell); i++) await W(250);
+  const link = App.Link.connect(); let r = null;
+  for (let i = 0; i < 40 && !(r && r.ok); i++) { await W(250); r = await link.call('cell', {}); }
+  await W(1000);
+  return { ok: r.ok, name: r.cell && r.cell.name, objects: r.cell ? r.cell.objects.length : 0, canvas: !!document.querySelector('canvas') };
+})()`;
+
 async function find(part) {
   for (let i = 0; i < 40; i++) {
     await sleep(500);
@@ -54,8 +64,12 @@ async function main() {
   const e = await evaluate(await find('programming.html'), TEST2);
   console.log(e);
   if (!e.online || !e.pose || !e.programs) throw new Error('the programming window is not connected to the simulator');
+  await evaluate(page, "window.open('workstation.html?mode=sim', 'armctrl-workstation', 'popup'); 1");
+  const w = await evaluate(await find('workstation.html'), TEST3);
+  console.log(w);
+  if (!w.ok || !w.objects || !w.canvas) throw new Error('the workstation window does not show the workstation');
 }
 
 const app = spawn(exe, [`--remote-debugging-port=${PORT}`, '--enable-unsafe-swiftshader'], { stdio: 'inherit' });
-const timer = setTimeout(() => { console.error('Time limit reached'); app.kill(); process.exit(1); }, 90000);
+const timer = setTimeout(() => { console.error('Time limit reached'); app.kill(); process.exit(1); }, 120000);
 main().then(() => 0, e => { console.error(e); return 1; }).then(code => { clearTimeout(timer); app.kill(); process.exit(code); });

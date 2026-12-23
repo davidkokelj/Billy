@@ -82,6 +82,18 @@
 .ed-us a{color:var(--accent-d);text-decoration:underline;cursor:pointer}
 .ed-pb{display:flex;flex-wrap:wrap;gap:4px}
 
+/* line library */
+.ed-list>.ed-li{border-bottom:1px solid var(--line2)}
+.ed-root button.ed-lh{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;border:0;border-radius:0;background:transparent;text-align:left;padding:5px 10px 5px 24px;white-space:normal}
+.ed-root button.ed-lh:hover{background:var(--panel2)}
+.ed-lh b{font-size:13px;font-weight:600}
+.ed-lh code{font:12px/16px var(--mono);color:var(--accent-d);overflow-wrap:anywhere}
+.ed-li.on{background:var(--accent-l)}
+.ed-ld2{padding:0 10px 10px 24px;font-size:13px}
+.ed-ld2 p{margin-bottom:5px}
+.ed-ld2 .ed-lim{color:var(--muted)}
+.ed-ld2 pre{font:12px/18px var(--mono);background:var(--panel);border:1px solid var(--line2);border-radius:3px;padding:4px 7px;margin-bottom:6px;overflow-x:auto}
+
 /* tabs, hint bar */
 .ed-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .ed-tabs{display:flex;flex:none;height:32px;background:var(--panel2);border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
@@ -116,7 +128,8 @@
 .ed-mk{color:transparent}
 .ed-mk mark{background:#FFE9A8;color:transparent}
 .ed-mk mark.cur{background:#FFC94D}
-.ed-c{color:#4B7A4D}.ed-k{color:#0B5CAD}.ed-w{color:#8A3FA0}.ed-l{color:#A34700}.ed-p{color:var(--accent-d)}.ed-a{color:var(--muted)}.ed-n{color:#9A2A2A}
+.ed-c{color:#4B7A4D}.ed-k{color:#0B5CAD}.ed-w{color:#8A3FA0}.ed-l{color:#A34700}.ed-p{color:var(--accent-d)}.ed-a{color:var(--muted)}.ed-n{color:#9A2A2A}.ed-s{color:#5B4A1F}
+.ed-gt{color:#8A949E}
 .ed-sq{text-decoration:underline wavy var(--alarm) 1px;text-underline-offset:3px;text-decoration-skip-ink:none}
 .ed-gn{position:absolute;left:0;right:0;height:20px;padding-right:9px;text-align:right;font:12px/20px var(--mono);color:#6B7683}
 .ed-gn.cur{color:var(--text)}
@@ -141,6 +154,10 @@
 .ed-help .ed-herr{color:var(--alarm);white-space:normal}
 .ed-prob{height:150px;max-height:40%;flex:none;display:flex;flex-direction:column;border-top:1px solid var(--line)}
 .ed-prob .ed-list>button{align-items:baseline;gap:10px;white-space:normal;font-size:13px}
+.ed-prow{display:flex;align-items:center;gap:8px;padding-right:10px}
+.ed-prow>button:first-child{display:flex;flex:1;min-width:0;align-items:baseline;gap:10px;border:0;border-radius:0;background:transparent;text-align:left;white-space:normal;font-size:13px;min-height:26px;padding:2px 10px}
+.ed-prow>button:first-child:hover{background:var(--panel2)}
+.ed-prow>.sm{flex:none}
 .ed-prob i,.ed-prob em{font-style:normal;white-space:nowrap;flex:none}
 .ed-prob i{min-width:58px;font-weight:600}
 .ed-prob em{font-size:12px;color:var(--muted);min-width:44px}
@@ -153,15 +170,17 @@
 .ed-status .bad{color:var(--alarm);font-weight:600}
 .ed-status>.ed-sim{display:flex;align-items:center;gap:6px;padding-left:10px}
 .ed-sim span{overflow:hidden;text-overflow:ellipsis}
-.ed-narrow #ed-sRob{display:none}
+.ed-status button.on{background:transparent;color:var(--accent-d)}
+.ed-narrow #ed-sRob,.ed-narrow #ed-sSug span{display:none}
 
 /* completion and palette */
-.ed-pop{position:absolute;z-index:20;min-width:230px;max-width:92%;max-height:220px;overflow:auto;background:var(--panel);border:1px solid #9AA4B0;border-radius:3px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+.ed-pop{position:absolute;z-index:20;min-width:230px;max-width:92%;max-height:228px;overflow:auto;background:var(--panel);border:1px solid #9AA4B0;border-radius:3px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
 .ed-pi{display:flex;justify-content:space-between;gap:18px;padding:3px 10px;cursor:pointer;white-space:nowrap}
 .ed-pi b{font:13px/20px var(--mono)}
 .ed-pi span{font-size:12px;line-height:20px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
 .ed-pi:hover{background:var(--panel2)}
 .ed-pi.on{background:var(--accent-l)}
+.ed-wide{min-width:330px}
 .ed-pi.off{cursor:default;color:var(--muted)}
 .ed-pal{position:absolute;z-index:25;left:50%;top:6px;transform:translateX(-50%);width:460px;max-width:94%;background:var(--panel);border:1px solid #9AA4B0;border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:6px}
 .ed-pall{max-height:300px;overflow:auto;margin-top:5px}

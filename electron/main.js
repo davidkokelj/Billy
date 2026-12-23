@@ -7,11 +7,18 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const ROOT = path.resolve(__dirname, '..');
-const ORIGIN = 'app://armctrl', MAIN = ORIGIN + '/index.html', PROG = ORIGIN + '/programming.html';
-const isProg = url => url === PROG || url.startsWith(PROG + '?');
+const ORIGIN = 'app://armctrl';
+const PAGES = {
+  main: { url: ORIGIN + '/index.html', title: 'ArmCtrl', width: 1440, height: 900, minWidth: 1100, minHeight: 700, what: 'simulation' },
+  prog: { url: ORIGIN + '/programming.html', title: 'ArmCtrl Programming', width: 1280, height: 860, minWidth: 800, minHeight: 560, what: 'program' },
+  cell: { url: ORIGIN + '/workstation.html', title: 'ArmCtrl Workstation', width: 1360, height: 860, minWidth: 900, minHeight: 600, what: 'workstation' },
+};
+// windows that the pages may open themselves
+const childKind = url => ['prog', 'cell'].find(k => url === PAGES[k].url || url.startsWith(PAGES[k].url + '?'));
 // the simulation goes on while its window is covered or minimised (two monitors, programming window in front)
 const webPreferences = { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false };
-const wins = { main: null, prog: null };
+const wins = { main: null, prog: null, cell: null };
+const options = kind => { const { width, height, minWidth, minHeight, title } = PAGES[kind]; return { width, height, minWidth, minHeight, title, backgroundColor: '#E4E7EB', webPreferences }; };
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -25,33 +32,29 @@ function setUp(win, kind) {
   wins[kind] = win;
   win.on('closed', () => { if (wins[kind] === win) wins[kind] = null; });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isProg(url)) {
-      if (wins.prog) { wins.prog.loadURL(url); show(wins.prog); return { action: 'deny' }; }
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 1280, height: 860, minWidth: 800, minHeight: 560, title: 'ArmCtrl Programming', backgroundColor: '#E4E7EB', webPreferences } };
+    const child = childKind(url);
+    if (child) {
+      if (wins[child]) { wins[child].loadURL(url); show(wins[child]); return { action: 'deny' }; }
+      return { action: 'allow', overrideBrowserWindowOptions: options(child) };
     }
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.webContents.on('did-create-window', child => setUp(child, 'prog'));
+  win.webContents.on('did-create-window', (child, { url }) => setUp(child, childKind(url) || 'prog'));
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN + '/')) e.preventDefault(); });
   win.webContents.on('will-prevent-unload', e => {
-    const what = kind === 'prog' ? 'program' : 'simulation';
     const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Close without saving', 'Cancel'], defaultId: 1, cancelId: 1,
-      title: 'ArmCtrl', message: `The open ${what} has unsaved changes.`, detail: 'Close the window without saving them?' });
+      title: 'ArmCtrl', message: `The open ${PAGES[kind].what} has unsaved changes.`, detail: 'Close the window without saving them?' });
     if (r === 0) e.preventDefault();
   });
 }
 function show(w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
 function open(kind) {
   if (wins[kind]) { show(wins[kind]); return; }
-  const prog = kind === 'prog';
-  const win = new BrowserWindow({
-    width: prog ? 1280 : 1440, height: prog ? 860 : 900, minWidth: prog ? 800 : 1100, minHeight: prog ? 560 : 700,
-    title: prog ? 'ArmCtrl Programming' : 'ArmCtrl', backgroundColor: '#E4E7EB', show: false, webPreferences,
-  });
-  win.once('ready-to-show', () => { if (!prog) win.maximize(); win.show(); });
+  const win = new BrowserWindow({ ...options(kind), show: false });
+  win.once('ready-to-show', () => { if (kind === 'main') win.maximize(); win.show(); });
   setUp(win, kind);
-  win.loadURL(prog ? PROG : MAIN);
+  win.loadURL(PAGES[kind].url);
 }
 const wanted = argv => (argv.includes('--programming') ? 'prog' : 'main');
 

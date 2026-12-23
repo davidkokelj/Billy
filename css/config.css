@@ -1,0 +1,30 @@
+/* Arm configurations (js/config.js): section of the Move tab and dialog of the positions panel */
+.cf-root{font-size:14px;padding:4px 12px 10px}
+.cf-root.cf-off{display:none}
+.cf-row{display:flex;align-items:center;gap:9px;min-height:33px;padding:3px 0;border-bottom:1px solid var(--line2)}
+.cf-list .cf-row:hover,.cf-list .cf-row:focus-within{background:var(--panel2)}
+.cf-list .cf-row:last-child{border-bottom:0}
+.cf-dot{flex:none;width:14px;height:14px;border:1px solid #7E8996;border-radius:50%;background:#fff}
+.cf-row.on .cf-dot{border:4px solid var(--accent)}
+.cf-row.no .cf-dot{background:var(--panel2);border-color:var(--line)}
+.cf-t{flex:1;min-width:0;font-size:13px;line-height:17px;overflow-wrap:anywhere}
+.cf-row.on .cf-t{font-weight:600}
+.cf-row.no .cf-t{color:var(--muted)}
+.cf-t small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--muted)}
+.cf-cur{flex:none;font-size:12px;color:var(--muted)}
+.cf-row .sm{flex:none;min-height:25px}
+.cf-wait .cf-dot{opacity:.6}
+.cf-note{padding:6px 0;font-size:12px;line-height:16px;color:var(--muted)}
+.cf-msg{display:flex;align-items:center;gap:8px;padding:5px 0 6px;font-size:13px;line-height:18px;color:var(--muted)}
+.cf-msg.warn{color:#8A5A00;font-weight:600}
+.cf-msgT{flex:1;min-width:0;overflow-wrap:anywhere}
+.cf-turns{margin-top:8px}
+
+.cf-pick{border-top:1px solid var(--line2)}
+.cf-pick .cf-row{min-height:44px;padding:5px 4px;cursor:pointer}
+.cf-pick .cf-row.no{cursor:default}
+.cf-pick .cf-row:not(.no):hover{background:var(--panel2)}
+.cf-pick .cf-row:has(input:checked){background:var(--accent-l)}
+.cf-pick .cf-t{font-size:14px;line-height:19px}
+.cf-pick input{flex:none;width:16px;height:16px;margin:0}
+.cf-q{font-family:var(--mono);white-space:pre-wrap}

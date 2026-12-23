@@ -1,4 +1,4 @@
-/* Right window: simulation, program, move axes (js/control.js) */
+/* Right window: simulation and program (js/control.js) */
 .ct-root{height:100%;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;background:var(--panel);font-size:14px}
 .wpane.ct-root{display:block}
 .ct-root [hidden]{display:none!important}
@@ -33,25 +33,7 @@
 .ct-rb .ic{width:15px;height:15px}
 .ct-msg{min-height:20px;line-height:20px;overflow-wrap:anywhere}
 .ct-msg.err{color:var(--alarm)}
+.ct-say{padding:6px 10px;background:var(--accent-l);border-radius:3px;line-height:20px;overflow-wrap:anywhere}
 .ct-lines{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 6px;align-items:baseline;padding:8px 10px;background:var(--panel2);border-radius:3px}
 .ct-lines span{color:var(--muted);font-size:13px}
 .ct-lines code{font:13px/20px var(--mono);white-space:pre;overflow:hidden;text-overflow:ellipsis}
-
-/* axes */
-.ct-why{padding:6px 10px;background:var(--warn-l);border-radius:3px;font-size:13px}
-.ct-ax{margin:0 -14px;padding:10px 14px 8px 11px;border-top:1px solid var(--line2);border-left:3px solid transparent}
-.ct-ax.on{background:#F1F9FA;border-left-color:var(--accent)}
-.ct-axh{display:flex;align-items:center;gap:8px;min-width:0}
-.ct-axh b{font-size:15px}
-.ct-axn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px}
-.ct-pv{font:600 16px var(--mono);white-space:nowrap}
-.ct-mode button{min-height:24px;padding:0 8px;font-size:12px}
-.ct-axm{display:grid;grid-template-columns:32px minmax(0,1fr) 32px 88px;gap:8px;align-items:center;margin-top:8px}
-.ct-axm button{min-height:30px;padding:0;font-size:18px;line-height:1}
-.ct-axm input[type=range]{margin:0}
-.ct-axm .in{height:30px}
-.ct-axm .in input{font-size:14px}
-.ct-axm .in .u{font-size:12px;min-width:24px}
-.ct-axm .in input:disabled{color:var(--muted)}
-.ct-note{margin-top:4px;font-size:12px;line-height:17px;color:var(--muted)}
-.ct-note.lim{color:#8A5A00;font-weight:600}

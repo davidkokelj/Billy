@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:">
+<title>ArmCtrl Workstation</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/workstation.css">
+</head>
+<body>
+<div class="ws" id="ws">
+  <header class="titlebar"><b class="ws-app">ArmCtrl Workstation</b><div class="ttl"><b id="wsName"></b><span id="wsWhere"></span></div><button class="tb user" id="wsUser"></button></header>
+  <div class="ws-bar" id="wsBar" role="toolbar" aria-label="Workstation"></div>
+  <div class="ws-notes" id="wsNotes" aria-live="polite"></div>
+  <div class="ws-main">
+    <aside class="ws-left" aria-label="Objects">
+      <h4>Add</h4>
+      <div class="ws-add" id="wsAdd"></div>
+      <h4>Objects and frames <span id="wsCount"></span></h4>
+      <div class="ws-list" id="wsList" role="listbox" aria-label="Objects and frames" tabindex="0"></div>
+    </aside>
+    <div class="view" id="wsView"></div>
+    <aside class="ws-right" id="wsProps" aria-label="Properties"></aside>
+  </div>
+  <footer class="ws-foot"><span id="wsStat"></span><span class="spacer"></span><span id="wsHint">Drag an object to move it. Arrow keys: one grid step, Shift: ten steps, Page Up / Page Down: height.</span></footer>
+</div>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="mbox"><h4 id="mTitle"></h4><div id="mBody"></div><div class="mbtns" id="mBtns"></div></div></div>
+<div id="toasts" aria-live="polite"></div>
+
+<script src="js/core.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/geom.js"></script>
+<script src="js/robot.js"></script>
+<script src="js/library.js"></script>
+<script src="js/store.js"></script>
+<script src="js/cell.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/collide.js"></script>
+<script src="js/viewer.js"></script>
+<script src="js/design.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/cells.js"></script>
+<script src="js/link.js"></script>
+<script src="js/workstation.js"></script>
+</body>
+</html>

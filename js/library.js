@@ -52,8 +52,8 @@
     id: 'fanuc-lrmate-200id-4s', name: 'FANUC LR Mate 200iD/4S', maker: 'FANUC',
     description: 'Compact 6-axis, 550 mm reach, 4 kg payload (approximate model).',
     reach: 550, payloadMax: 4, home: [0, 0, 0, 0, -90, 0],
-    tcp: { body: 6, point: [80, 0, 0] },
-    markers: [{ dof: 0, body: 1, point: [0, 0, 165], R: 120 }, { dof: 1, R: 96 }, { dof: 2, R: 82 }, { dof: 3, body: 4, point: [150, 0, 0], R: 64 }, { dof: 4, R: 50 }, { dof: 5, body: 6, point: [80, 0, 0], R: 40 }],
+    tcp: { body: 6, point: [55, 0, 0] },
+    markers: [{ dof: 0, body: 1, point: [0, 0, 165], R: 120 }, { dof: 1, R: 96 }, { dof: 2, R: 82 }, { dof: 3, body: 4, point: [150, 0, 0], R: 64 }, { dof: 4, R: 50 }, { dof: 5, body: 6, point: [55, 0, 0], R: 40 }],
     links: [
       { name: 'base', build: P => {
         P(MAT.base, m => extrude(m, [0, 0, 0], X, Y, Z, circles([[-72, -72, 24], [72, -72, 24], [72, 72, 24], [-72, 72, 24]]), 0, 60, 7));
@@ -84,11 +84,11 @@
       { name: 'link5', mass: 0.6, joint: { name: 'J5', origin: [290, 0, 0], axis: [0, -1, 0], lo: -120, hi: 120, vel: 560 }, build: P => {
         P(MAT.yel, m => lathe(m, [0, 0, 0], Y, rprof(-25, 25, 30, 30, 4)));
         P(MAT.dark, m => lathe(m, [0, 0, 0], Y, rprof(-48, -44, 22, 22, 1.5), 32));
-        P(MAT.yel, m => lathe(m, [0, 0, 0], X, rprof(-6, 64, 29, 26, 6)));
+        P(MAT.yel, m => lathe(m, [0, 0, 0], X, rprof(-6, 44, 29, 26, 6)));
       } },
       { name: 'link6', mass: 0.15, joint: { name: 'J6', origin: [0, 0, 0], axis: X, lo: -360, hi: 360, vel: 900 }, build: P => {
-        P(MAT.steel, m => lathe(m, [0, 0, 0], X, rprof(60, 80, 25, 25, 2), 36));
-        P(MAT.dark, m => lathe(m, [80, 4, 14], X, rprof(-1, 0.8, 3.2, 3.2, 0.6), 12));
+        P(MAT.steel, m => lathe(m, [0, 0, 0], X, rprof(43, 55, 25, 25, 2), 36));
+        P(MAT.dark, m => lathe(m, [55, 4, 14], X, rprof(-1, 0.8, 3.2, 3.2, 0.6), 12));
       } },
     ],
   });

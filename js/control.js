@@ -1,26 +1,25 @@
-// Right window: simulation, program (choose and run) and moving the axes. Also the program host for the editor.
+// Right window: simulation and program (choose and run). Also the program host for the editor and other windows.
 'use strict';
 (function () {
-  const { esc, fmt, R2D, D, clamp } = App, PR = App.Program;
-  const SCALES = [0.1, 0.25, 0.5, 1, 2, 5], INCS = [0.1, 1, 5, 10];
+  const { esc, R2D, D, clamp } = App, PR = App.Program;
+  const SCALES = [0.1, 0.25, 0.5, 1, 2, 5];
   const GOTO_BUSY = 'A program is running. Stop it before moving the robot by hand.';
   const runner = new PR.Runner();
   const ui = {
-    el: null, scale: 1, inc: 1, lastRefuse: 0,
-    prog: null, parsed: null, src: [], inLib: null, pending: false, list: [], listSeq: 0, optHtml: '',
-    rows: [], slide: null, slideT: 0,
+    el: null, scale: 1, lastRefuse: 0,
+    prog: null, parsed: null, inLib: null, pending: false, list: [], listSeq: 0, optHtml: '',
+    starting: false, startSeq: 0, building: false, // the called programs are being loaded; a demo program is being made
   };
   const sim = () => App.state && App.state.sim;
   const $c = id => App.$('#ct-' + id, ui.el);
   const round3 = x => +x.toFixed(3);
-  const degText = v => fmt(v, 1).replace('-', '−') + '°';
-  const num = t => { const s = String(t).trim().replace(',', '.').replace('−', '-'); return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN; };
 
   // DOM writes only when something changed
   const setText = (n, t) => { if (n.textContent !== t) n.textContent = t; };
   const setClass = (n, c) => { if (n.className !== c) n.className = c; };
   const setDis = (n, d) => { if (n.disabled !== !!d) n.disabled = !!d; };
   const setTitle = (n, t) => { if (n.title !== t) n.title = t; };
+  const setHidden = (n, h) => { if (n.hidden !== !!h) n.hidden = !!h; };
 
   // ==================== program data ====================
   const validId = id => typeof id === 'string' && /^[A-Za-z0-9_.-]{1,100}$/.test(id);
@@ -81,14 +80,14 @@
   function setProg(p) {
     ui.prog = p; ui.pending = false;
     ui.parsed = p ? PR.parse(p.src, p.pos) : null;
-    ui.src = p ? p.src.split('\n') : [];
     runner.setProgram(p);
   }
   // called by the session when a robot was built; program: snapshot of the project, or null
   function loadProgram(program, demo) {
     const s = sim();
     if (!s) return;
-    s.timeScale = ui.scale; cache.sim = null; ui.slide = null;
+    s.timeScale = ui.scale; cache.sim = null; ui.starting = false; ui.startSeq++; ui.building = false;
+    const demoId = !program && demo && App.Demos && App.state.project && App.state.project.demoId, ready = demoId && (App.Demos.LIST || []).some(d => d.id === demoId);
     let p = null, isDemo = false, isNew = false;
     try {
       if (program && validProg(program, s.n)) {
@@ -96,7 +95,7 @@
         isNew = !validId(program.id);
         p = makeProg(s, isNew ? newRecord(s, name, program.src, program.pos).id : program.id, name, program.src, program.pos);
       } else if (program) App.toast('The stored program is damaged and was not loaded.', 'error', 7000);
-      else if (demo) { const r = sampleProgram(s); isDemo = true; p = makeProg(s, r.id, r.name, r.src, r.pos); }
+      else if (demo && !ready) { const r = sampleProgram(s); isDemo = true; p = makeProg(s, r.id, r.name, r.src, r.pos); }
     } catch (e) { console.error(e); App.toast('The program could not be loaded: ' + e.message, 'error', 7000); }
     ui.inLib = null;
     runner.stopReq = false;
@@ -105,6 +104,47 @@
     render();
     refreshList();
     if (p) syncLibrary(s, p, isDemo, isNew);
+    if (ready) openDemo(s, demoId);
+  }
+  // demo program of a new simulation; when it can't be made, the simple one is used
+  async function openDemo(s, id) {
+    const e = await makeDemo(s, id, false);
+    if (!e || sim() !== s || ui.prog) return;
+    let more = '';
+    try { const r = sampleProgram(s), p = makeProg(s, r.id, r.name, r.src, r.pos); setProg(p); render(); syncLibrary(s, p, true, false); more = ' A simple motion program was loaded instead.'; } catch (x) { console.error(x); }
+    App.toast(`The demo program could not be loaded: ${e}${more}`, 'error', 8000);
+  }
+  // builds a demo program, stores it with its called programs in the library and loads it; returns the error text or null
+  async function makeDemo(s, id, tell) {
+    if (ui.building) return 'A demo program is already being made.';
+    ui.building = true; refresh();
+    try {
+      const d = await App.Demos.build(id, s);
+      if (sim() !== s) return 'The simulation was closed in the meantime.';
+      const L = App.Programs, names = new Map(), key = PR.callKey;
+      // a program of the user with the same name but other content stays; the demo then takes another name
+      const store = async x => {
+        const src = x.src.split('\n').map(t => { const m = /^(\s*CALL\s+)(.+?)\s*$/i.exec(t); return m && names.has(key(m[2])) ? m[1] + names.get(key(m[2])) : t; }).join('\n');
+        const mine = (await L.list()).filter(r => r.robotId === s.rb.id), like = r => key(r.name) === key(x.name) || (key(r.name).startsWith(key(x.name) + ' ') && /^\d+$/.test(r.name.slice(x.name.length + 1)));
+        const old = mine.find(r => like(r) && sameText(r, { src, pos: x.pos }));
+        const rec = old || (await L.put(newRecord(s, mine.some(r => key(r.name) === key(x.name)) ? await L.uniqueName(x.name, s.rb.id) : x.name, src, x.pos)));
+        names.set(key(x.name), rec.name);
+        return rec;
+      };
+      for (const x of d.subs) { await store(x); if (sim() !== s) return 'The simulation was closed in the meantime.'; }
+      const rec = await store(d.main);
+      if (sim() !== s) return 'The simulation was closed in the meantime.';
+      if (runner.active()) return 'Stop the running program first.';
+      adopt(s, rec, tell);
+      return null;
+    } catch (e) { console.warn(e); return e.message || String(e); } finally { if (sim() === s) { ui.building = false; refresh(); } }
+  }
+  async function loadDemo(id) {
+    const s = sim();
+    if (!s) return 'No simulation is open.';
+    if (!App.Demos || !(App.Demos.LIST || []).some(d => d.id === id)) return 'This demo program is not known.';
+    if (runner.active()) return 'Stop the running program first.';
+    return makeDemo(s, id, true);
   }
   function getProgram() {
     const p = ui.prog;
@@ -191,12 +231,13 @@
 
   // ==================== collision-free range (shared with the tree and the tuning tool) ====================
   // sim.safeRange takes some ms, so results are kept until the robot has moved
-  const cache = { sim: null, q: [], r: [] };
-  const fresh = s => cache.sim === s && cache.q.every((x, k) => Math.abs(x - s.q[k] * R2D) < 0.05);
+  const cache = { sim: null, load: '', q: [], r: [] };
+  const load = s => (s.world ? `${s.world.toolNo}|${s.world.holding ? s.world.holding.id : ''}|${s.world.handTarget}|${s.world.cellRev}` : '');
+  const fresh = s => cache.sim === s && cache.load === load(s) && cache.q.every((x, k) => Math.abs(x - s.q[k] * R2D) < 0.05);
   function range(k) {
     const s = sim();
     if (!s || !(k >= 0 && k < s.n)) return null;
-    if (!fresh(s)) { cache.sim = s; cache.q = Array.from(s.q, x => x * R2D); cache.r = []; }
+    if (!fresh(s)) { cache.sim = s; cache.load = load(s); cache.q = Array.from(s.q, x => x * R2D); cache.r = []; }
     if (!cache.r[k]) cache.r[k] = s.safeRange(k);
     return cache.r[k];
   }
@@ -206,7 +247,7 @@
     const s = sim();
     if (!s) return false;
     if (!s.running) return true;
-    return !s.ext && !runner.active() && !testing(s) && !tuning(s)
+    return !s.ext && !s.jog && !runner.active() && !testing(s) && !tuning(s)
       && s.ax.every((a, k) => (a.mode === 'MAN' || Math.abs(a.ref - a.target) < 1e-6) && Math.abs(s.qd[k]) * R2D < 0.05);
   }
 
@@ -231,15 +272,11 @@
           ${runBtn('stop', 'stop', 'Stop', 'Stop the program; the simulation keeps running')}
         </div>
         <div class="ct-msg" id="ct-msg" role="status"></div>
-        <div class="ct-lines"><span>Now</span><code id="ct-now"></code><span>Next</span><code id="ct-next"></code></div>
+        <div class="ct-say" id="ct-say" title="Message of the program" hidden></div>
+        <div class="ct-lines"><span>Now</span><code id="ct-now"></code><span>Next</span><code id="ct-next"></code>
+          <span class="ct-in">In</span><code class="ct-in" id="ct-in" title="Called program that is being executed"></code><span>Tool</span><code id="ct-tool"></code></div>
         <div class="ct-line"><span class="ct-lbl">Cycle</span><div class="seg ct-seg" id="ct-cycle" role="group" aria-label="Cycle"><button data-v="once">Single</button><button data-v="continuous">Continuous</button></div></div>
         <div class="ct-line"><label class="ct-lbl" for="ct-ov">Override</label><input type="range" id="ct-ov" min="1" max="100" step="1" value="100" title="Program speed in % of the programmed speed"><span class="ct-ovv" id="ct-ovv">100 %</span></div>
-      </section>
-      <section class="ct-sec">
-        <div class="ct-head"><h3>Move axes</h3></div>
-        <div class="ct-line"><span class="ct-lbl">Increment</span><div class="seg ct-seg" id="ct-inc" role="group" aria-label="Increment of the plus and minus buttons">${INCS.map(v => `<button data-v="${v}">${v}°</button>`).join('')}</div></div>
-        <div class="ct-why" id="ct-why" role="status"></div>
-        <div id="ct-axes"></div>
       </section>`;
     const click = (id, fn) => $c(id).addEventListener('click', () => fn());
     click('start', startStop); click('reset', reset);
@@ -247,7 +284,6 @@
     click('edit', () => (ui.prog ? App.Shell.openProgramming(ui.prog.id) : App.Shell.openProgramming()));
     const seg = (id, fn) => $c(id).addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) fn(b.dataset.v); });
     seg('scale', v => setScale(+v));
-    seg('inc', v => { ui.inc = +v; paintSegs(); });
     seg('cycle', v => { runner.cycle = v; paintSegs(); refresh(); });
     $c('ov').addEventListener('input', e => { runner.override = clamp(Math.round(+e.target.value), 1, 100); setText($c('ovv'), runner.override + ' %'); });
     $c('prog').addEventListener('change', async e => {
@@ -258,12 +294,11 @@
       if (err) App.toast(err, 'error', 6000);
       ui.optHtml = ''; renderList();
     });
-    bindAxes($c('axes'));
     paintSegs(); render();
   }
   function render() {
     if (!ui.el) return;
-    renderList(); renderAxes(); refresh();
+    renderList(); refresh();
   }
   function paintSegs() {
     if (!ui.el) return;
@@ -271,7 +306,7 @@
       const on = b.dataset.v === String(v);
       b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
     });
-    mark('scale', ui.scale); mark('inc', ui.inc); mark('cycle', runner.cycle);
+    mark('scale', ui.scale); mark('cycle', runner.cycle);
   }
   function renderList() {
     if (!ui.el) return;
@@ -286,33 +321,32 @@
   }
 
   // ---------- current and next line ----------
-  const lineText = it => (it ? `${it.line + 1}  ${(ui.src[it.line] || '').trim()}` : '');
-  // next instruction that does something: skips labels, follows jumps
-  function nextIns(code, i) {
-    for (let g = 0; g < 200; g++) {
-      const it = code.ins[i];
-      if (!it || it.op === 'END') { if (runner.cycle !== 'continuous' || !runner.active() || !code.ins.length) return null; i = 0; continue; }
-      if (it.op === 'JUMP') { i = code.labels[it.label]; if (i == null) return null; continue; }
-      if (it.op === 'LABEL' || it.op === 'NOP') { i++; continue; }
-      return it;
-    }
-    return null;
+  const texts = new WeakMap(); // lines of the program texts
+  function lineText(prog, line) {
+    if (!prog || line < 0) return '';
+    if (!texts.has(prog)) texts.set(prog, prog.src.split('\n'));
+    return `${line + 1}  ${(texts.get(prog)[line] || '').trim()}`;
   }
-  function paintLines() {
-    const code = runner.code || ui.parsed;
+  const toolText = s => { const w = s && s.world, t = w && w.tool; return !w ? '—' : !t ? '0  Flange' : `${w.toolNo}  ${t.name}${t.set ? '' : ' (TCP not set)'}`; };
+  function paintLines(s) {
     let now = '—', next = '—';
-    if (ui.prog && code) {
-      const busy = !!(runner.motion || runner.timer), pc = runner.pc;
-      if (busy) now = lineText(code.ins[pc]) || '—';
-      next = lineText(nextIns(code, busy ? pc + ((runner.motion && runner.motion.span) || 1) : pc)) || 'End of program';
+    const busy = !!(runner.motion || runner.timer || runner.wait), sub = ui.prog && runner.cur() !== ui.prog ? runner.cur() : null;
+    if (ui.prog) {
+      if (busy) now = lineText(runner.cur(), runner.curLine()) || '—';
+      const n = runner.ahead();
+      next = (n && lineText(n.prog, n.line)) || 'End of program';
     }
     setText($c('now'), now); setTitle($c('now'), now); setText($c('next'), next); setTitle($c('next'), next);
+    const by = sub && runner.stack[runner.stack.length - 1];
+    setText($c('in'), by ? `${sub.name}, called by ${by.prog.name}` : '');
+    App.$$('.ct-in', ui.el).forEach(n => setHidden(n, !by));
+    const t = toolText(s); setText($c('tool'), t); setTitle($c('tool'), t);
   }
 
   // state of all controls
   function refresh() {
     if (!ui.el) return;
-    const s = sim(), on = !!(s && s.running), act = runner.active(), st = runner.state, none = !s || !ui.prog;
+    const s = sim(), on = !!(s && s.running), act = runner.active(), st = runner.state, none = !s || !ui.prog, starting = ui.starting;
     const rep = !!(App.Replay && App.Replay.active);
     const b = !s ? ['Stopped', ''] : s.estop ? ['E-STOP', ' error'] : rep ? ['Replay', ' end'] : on ? ['Running', ' run'] : ['Stopped', ''];
     setText($c('badge'), b[0]); setClass($c('badge'), 'ct-badge' + b[1]);
@@ -325,164 +359,52 @@
     }
     setDis(start, !s); setDis($c('reset'), !s);
 
-    const paused = act && !on, stopping = act && !!runner.stopReq, line = runner.curLine() + 1;
-    const label = none ? 'None' : paused ? 'Paused' : stopping ? 'Stopping' : ({ idle: 'Ready', run: runner.stepMode ? 'Step' : 'Running', hold: 'Hold', end: 'Finished', error: 'Error' }[st] || 'Ready');
-    setText($c('state'), label); setClass($c('state'), 'ct-badge ' + (none ? '' : paused || stopping ? 'hold' : st));
+    const paused = act && !on, stopping = act && !!runner.stopReq, at = runner.where();
+    const label = none ? 'None' : starting ? 'Starting' : paused ? 'Paused' : stopping ? 'Stopping' : ({ idle: 'Ready', run: runner.stepMode ? 'Step' : 'Running', hold: 'Hold', end: 'Finished', error: 'Error' }[st] || 'Ready');
+    setText($c('state'), label); setClass($c('state'), 'ct-badge ' + (none || starting ? '' : paused || stopping ? 'hold' : st));
     const bad = !none && !act && st !== 'error' && ui.parsed.errors[0];
-    const msg = none ? (ui.list.length ? 'Choose a program to run.' : 'Press Edit to write a program.')
+    const msg = ui.building ? 'Preparing the demo program…' : none ? (ui.list.length ? 'Choose a program to run.' : 'Press Edit to write a program.')
       : bad ? `Line ${bad.line + 1}: ${bad.msg}. Press Edit to correct it.`
-        : paused ? `Paused at line ${line}. Press Run to continue.`
+        : starting ? 'Loading the called programs…' : paused ? `Paused at ${at}. Press Run to continue.`
           : stopping ? 'Stopping…'
-            : st === 'run' ? `Running line ${line}.`
-              : st === 'hold' ? `On hold at line ${line}. Press Run to continue.`
+            : st === 'run' ? runner.wait ? `Waiting for the ${runner.wait.i.op === 'TOOL' ? 'tool' : 'gripper'} at ${at}.` : `Running ${at}.`
+              : st === 'hold' ? `On hold at ${at}. Press Run to continue.`
                 : st === 'end' ? 'Program finished.'
                   : runner.msg || 'Press Run to start.';
-    setText($c('msg'), msg); setClass($c('msg'), 'ct-msg' + (st === 'error' || bad ? ' err' : ''));
-    setDis($c('prog'), !s || act || (!ui.prog && !ui.list.length));
+    setText($c('msg'), msg); setClass($c('msg'), 'ct-msg' + (!ui.building && !starting && (st === 'error' || bad) ? ' err' : ''));
+    const say = none ? '' : runner.note; setText($c('say'), say); setHidden($c('say'), !say);
+    setDis($c('prog'), !s || act || starting || ui.building || (!ui.prog && !ui.list.length));
     setDis($c('edit'), !s);
-    setDis($c('run'), none || stopping || (st === 'run' && on));
-    setDis($c('step'), none || stopping || (act && st !== 'hold'));
+    setDis($c('run'), none || starting || stopping || (st === 'run' && on));
+    setDis($c('step'), none || starting || stopping || (act && st !== 'hold'));
     setDis($c('hold'), none || st !== 'run');
-    setDis($c('stop'), none || (!act && st !== 'error'));
-    paintLines();
+    setDis($c('stop'), none || (!starting && !act && st !== 'error'));
+    paintLines(s);
   }
 
-  // ==================== move axes ====================
-  const jointName = (s, k) => { const n = String(s.rb.joints[k].name || ''); return n.toUpperCase() === 'J' + (k + 1) ? '' : n; };
-  function renderAxes() {
-    const s = sim(), box = $c('axes');
-    if (!s) { box.innerHTML = ''; ui.rows = []; return; }
-    box.innerHTML = s.rb.joints.map((_, k) => {
-      const J = 'J' + (k + 1), n = jointName(s, k);
-      return `<div class="ct-ax" data-k="${k}">
-        <div class="ct-axh"><b>${J}</b><span class="ct-axn" title="${esc(n)}">${esc(n)}</span><span class="ct-pv" title="Present position"></span>
-          <div class="seg ct-mode" role="group" aria-label="${J} mode"><button data-m="AUTO" title="Position control">AUTO</button><button data-m="MAN" title="Constant motor output, no position control">MANUAL</button></div></div>
-        <div class="ct-axm"><button data-d="-1" aria-label="${J} minus">−</button><input type="range" step="0.1" aria-label="${J} target"><button data-d="1" aria-label="${J} plus">+</button>
-          <div class="in"><input class="ct-num" type="text" inputmode="decimal" autocomplete="off" aria-label="${J} target value"><span class="u">°</span></div></div>
-        <div class="ct-note"></div></div>`;
-    }).join('');
-    ui.rows = App.$$('.ct-ax', box).map(r => ({
-      el: r, pv: App.$('.ct-pv', r), modes: App.$$('[data-m]', r), btns: App.$$('[data-d]', r), rng: App.$('input[type=range]', r),
-      num: App.$('.ct-num', r), unit: App.$('.u', r), note: App.$('.ct-note', r), r: null, limit: '', limitV: null, drag: false,
-    }));
-    markSel(); paintAxes(true);
-  }
-  function markSel() { const sel = App.state.sel; ui.rows.forEach((r, k) => r.el.classList.toggle('on', k === sel)); }
+  // ==================== moving by hand (the Move tab, the tree and the tuning tool) ====================
   // why the axes can't be moved by hand now, or ''
-  function blocked(s) {
-    return s.estop ? 'Release the E-STOP to move the axes.' : s.ext || runner.active() ? 'The program controls the axes.'
-      : testing(s) ? 'A controller test is running.' : tuning(s) ? 'Auto-tune is running.' : '';
-  }
-  const valueOf = (s, k) => (s.ax[k].mode === 'MAN' ? s.ax[k].manOut : s.ax[k].target);
-  const numText = v => String(+v.toFixed(1));
-  function paintAxes(force) {
-    const s = sim();
-    if (!s || !ui.el || ui.rows.length !== s.n) return;
-    const why = blocked(s), act = document.activeElement;
-    setText($c('why'), why); $c('why').hidden = !why;
-    ui.rows.forEach((r, k) => {
-      const man = s.ax[k].mode === 'MAN', c = s.cfg[k], v = valueOf(s, k), t = numText(v);
-      setText(r.pv, degText(s.q[k] * R2D));
-      r.modes.forEach(b => { const on = (b.dataset.m === 'MAN') === man; if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } setDis(b, why); });
-      setText(r.unit, man ? '%' : '°');
-      const lo = man ? -100 : r.r ? Math.ceil(r.r.lo * 10 - 1e-6) / 10 : c.minDeg, hi = man ? 100 : r.r ? Math.floor(r.r.hi * 10 + 1e-6) / 10 : c.maxDeg;
-      const min = numText(Math.min(lo, hi)), max = numText(Math.max(lo, hi));
-      if (r.rng.min !== min) r.rng.min = min;
-      if (r.rng.max !== max) r.rng.max = max;
-      if ((force || (!r.drag && !(ui.slide && ui.slide.k === k))) && r.rng.dataset.v !== t + min + max) { r.rng.dataset.v = t + min + max; r.rng.value = t; }
-      if ((force || r.num !== act) && r.num.value !== t) r.num.value = t;
-      [r.rng, r.num, r.btns[0], r.btns[1]].forEach(n => setDis(n, why));
-      const lim = !man && r.limit && s.ax[k].target === r.limitV ? r.limit : '';
-      const note = man ? 'Motor output in % of the torque limit. The position is not controlled.' : lim || `Range ${degText(+min)} to ${degText(+max)}`;
-      setText(r.note, note); setClass(r.note, 'ct-note' + (lim ? ' lim' : ''));
-      setTitle(r.note, !man && r.r ? `Minimum: ${r.r.loWhy}. Maximum: ${r.r.hiWhy}.` : '');
-    });
-  }
-  // one range per call, only while the arm stands still and the window is visible
-  function updateRanges() {
-    const s = sim();
-    if (!s || !ui.rows.length || !ui.el.clientWidth || !atRest()) return;
-    for (let k = 0; k < ui.rows.length; k++) {
-      const have = peek(s, k), r = ui.rows[k];
-      if (have && r.r === have) continue;
-      r.r = range(k);
-      if (!have) return;
-    }
-  }
-  function bindAxes(box) {
-    const rowOf = e => { const el = e.target.closest('.ct-ax'); return el ? +el.dataset.k : -1; };
-    const pick = e => { const k = rowOf(e); if (k >= 0 && App.state.sel !== k) App.Shell.select(k); };
-    box.addEventListener('focusin', pick);
-    box.addEventListener('click', e => {
-      pick(e);
-      const k = rowOf(e), s = sim(), d = e.target.closest('button[data-d]'), m = e.target.closest('button[data-m]');
-      if (k < 0 || !s) return;
-      if (d) setValue(k, round3(valueOf(s, k) + (+d.dataset.d) * ui.inc));
-      else if (m && s.ax[k].mode !== m.dataset.m && !blocked(s)) { s.setMode(k, m.dataset.m); ui.rows[k].limit = ''; paintAxes(true); }
-    });
-    box.addEventListener('pointerdown', e => {
-      const k = rowOf(e), s = sim();
-      if (k < 0 || !s || e.target.type !== 'range' || e.target.disabled) return;
-      ui.rows[k].drag = true;
-      if (s.ax[k].mode !== 'MAN') { ui.rows[k].r = range(k); paintAxes(); }
-    });
-    ['pointerup', 'pointercancel'].forEach(ev => window.addEventListener(ev, () => ui.rows.forEach(r => { r.drag = false; })));
-    box.addEventListener('input', e => {
-      if (e.target.type !== 'range') return;
-      const k = rowOf(e);
-      if (ui.slide && ui.slide.k !== k) flushSlide();
-      ui.slide = { k, v: +e.target.value };
-      if (!ui.slideT) ui.slideT = setTimeout(flushSlide, 60); // each target is checked for collisions, so not on every mouse event
-    });
-    box.addEventListener('change', e => {
-      const k = rowOf(e), s = sim();
-      if (k < 0 || !s) return;
-      if (e.target.type === 'range') { flushSlide(); e.target.dataset.v = ''; ui.rows[k].drag = false; paintAxes(); return; }
-      const v = num(e.target.value);
-      if (!Number.isFinite(v)) App.toast('Enter a number.', 'error');
-      else if (e.target.value !== numText(valueOf(s, k))) setValue(k, v);
-      paintAxes(true);
-    });
-    box.addEventListener('keydown', e => {
-      if (!e.target.classList.contains('ct-num') || (e.key !== 'Enter' && e.key !== 'Escape')) return;
-      const k = rowOf(e), s = sim();
-      if (e.key === 'Escape' && s) e.target.value = numText(valueOf(s, k));
-      e.preventDefault(); e.stopPropagation(); e.target.blur();
-    });
-  }
-  function flushSlide() {
-    clearTimeout(ui.slideT); ui.slideT = 0;
-    const x = ui.slide; ui.slide = null;
-    if (x && sim()) setValue(x.k, x.v);
-  }
-  function setValue(k, v) {
-    const s = sim();
-    if (s.ax[k].mode === 'MAN') { if (!blocked(s)) s.setManual(k, v); paintAxes(); } else moveAxis(k, v);
+  function blocked(s = sim()) {
+    return !s ? 'No simulation is open.' : s.estop ? 'Release the E-STOP to move the axes.' : s.jog && !runner.active() ? 'The arm is being moved.'
+      : s.ext || runner.active() ? 'The program controls the axes.' : testing(s) ? 'A controller test is running.' : tuning(s) ? 'Auto-tune is running.' : '';
   }
   function refuse(msg) {
     const now = Date.now();
     if (now - ui.lastRefuse > 1500) { ui.lastRefuse = now; App.toast(msg, 'warn'); } // a dragged slider would flood the screen
-    ui.rows.forEach(r => { r.drag = false; r.rng.dataset.v = ''; });
-    paintAxes(true);
     return false;
   }
-  // moves one axis under position control; starts the simulation if necessary
+  // Moves one axis under position control; starts the simulation if necessary.
+  // → false when it is refused, or { v: target [deg], why: reason why it stops there, or '' }
   function moveAxis(k, deg) {
     const s = sim();
-    if (!s) return false;
+    if (!s || !(k >= 0 && k < s.n) || !Number.isFinite(deg)) return false;
     const why = blocked(s);
     if (why) return refuse(why);
     if (s.ax[k].mode !== 'AUTO') return refuse(`J${k + 1} is in MANUAL mode. Switch it to AUTO first.`);
     const e = ensureRunning();
     if (e) return refuse(e);
-    const v = s.setTarget(k, deg), row = ui.rows[k];
-    if (row) {
-      const r = row.r, at = s.lastLimit || (r && (v >= r.hi - 0.11 ? r.hiWhy : v <= r.lo + 0.11 ? r.loWhy : ''));
-      row.limit = at ? `Stops at ${degText(v)}: ${at}` : '';
-      row.limitV = v;
-      paintAxes();
-    }
-    return true;
+    const r = cache.sim === s && cache.load === load(s) ? cache.r[k] : null, v = s.setTarget(k, deg); // the range is that of the last standstill
+    return { v, why: s.lastLimit || (r && (v >= r.hi - 0.11 ? r.hiWhy : v <= r.lo + 0.11 ? r.loWhy : '')) || '' };
   }
 
   // ==================== simulation ====================
@@ -501,7 +423,7 @@
     if (!s.running) { const e = ensureRunning(); if (e) App.toast(e, 'error', 6000); return; }
     s.stop();
     if (runner.stopReq) runner.stop(); // a pending stop cannot finish without simulation ticks
-    refresh(); paintAxes();
+    refresh();
   }
   async function reset() {
     const s = sim();
@@ -509,10 +431,10 @@
     if (s.running && !(await App.Shell.confirm('Reset simulation', 'The simulation is running. Stop it, return to the home position and clear the recording?', 'Reset'))) return;
     if (sim() !== s) return;
     if (App.Replay && App.Replay.active) App.Replay.exit();
+    ui.startSeq++; ui.starting = false;
     s.reset();
-    ui.rows.forEach(r => { r.limit = ''; });
     if (App.state.viewer) App.state.viewer.setPose(s.q);
-    refresh(); paintAxes(true);
+    refresh();
   }
   function setScale(v) {
     if (!SCALES.includes(+v)) return;
@@ -522,45 +444,53 @@
   }
 
   // ==================== running the program ====================
-  // returns the error text or null
-  function begin(stepMode) {
-    const s = sim();
+  const CANCELLED = 'The start was cancelled.';
+  // Returns the error text or null. Called programs are loaded from the library before every start;
+  // a running program keeps the versions it was started with.
+  async function begin(stepMode) {
+    const s = sim(), p = ui.prog;
     if (!s) return 'No simulation is open.';
-    if (!ui.prog) return 'No program is loaded.';
+    if (!p) return ui.building ? 'The demo program is not ready yet.' : 'No program is loaded.';
+    if (ui.starting) return 'The program is already being started.';
     if (runner.stopReq && s.running) return 'The program is still stopping.';
     if (!runner.active()) {
       const c = ui.parsed;
       if (c.errors.length) return `Line ${c.errors[0].line + 1}: ${c.errors[0].msg}`;
+      let subs = [];
+      if (c.ins.some(i => i.op === 'CALL')) {
+        const seq = ++ui.startSeq;
+        ui.starting = true; refresh();
+        try { subs = (await App.Programs.closure(p)).list; } catch (e) { console.error(e); if (seq === ui.startSeq) return 'The called programs could not be loaded: ' + (e.message || e); }
+        finally { if (seq === ui.startSeq) { ui.starting = false; refresh(); } }
+        if (seq !== ui.startSeq || sim() !== s || ui.prog !== p || runner.active()) return CANCELLED;
+      }
+      runner.setSubs(subs.map(r => makeProg(s, r.id, r.name, r.src, r.pos)));
     }
     const e = ensureRunning() || runner.run(stepMode) || null;
-    refresh(); paintAxes();
+    refresh();
     return e;
   }
-  const start = stepMode => { if (!sim()) return; const e = begin(stepMode); if (e) App.toast(e, 'error', 6000); };
+  async function start(stepMode) {
+    const s = sim();
+    if (!s || ui.starting) return;
+    const e = await begin(stepMode);
+    if (e && e !== CANCELLED && sim() === s) App.toast(e, 'error', 6000);
+  }
   const run = () => start(false), step = () => start(true);
   function hold() { if (sim()) runner.hold(); }
-  function stop() { if (sim()) runner.stop(); }
+  function stop() {
+    if (!sim()) return;
+    if (ui.starting) { ui.starting = false; ui.startSeq++; refresh(); }
+    runner.stop();
+  }
 
-  // dry run of all motions in program order from the present position
-  async function check(src, pos) {
-    const s = sim(), c = PR.parse(src, pos), problems = [];
-    if (c.errors.length) return c.errors.map(e => ({ line: e.line, msg: e.msg }));
-    let q = s.ax.map(a => a.ref), t0 = performance.now();
-    for (let i = 0; i < c.ins.length && problems.length < 5; i++) {
-      const it = c.ins[i]; let r, end = it.p;
-      if (it.op === 'MOVJ') r = PR.plan(s, 'MOVJ', q, pos[it.p], it.v);
-      else if (it.op === 'MOVL' || it.role === 'start') r = PR.plan(s, 'MOVL', q, pos[it.p], it.v);
-      else if (it.role === 'mid') { const e = c.ins[++i]; end = e.p; r = PR.plan(s, 'MOVC', q, pos[e.p], e.v, pos[it.p]); }
-      else continue;
-      if (r.error) problems.push({ line: it.line, msg: r.error });
-      q = pos[end].slice();
-      if (performance.now() - t0 > 30) { // long programs must not freeze the picture
-        await new Promise(res => setTimeout(res, 0));
-        if (sim() !== s) throw new Error('The simulation was closed in the meantime.');
-        t0 = performance.now();
-      }
-    }
-    return problems;
+  // dry run of a program from the present position, with jumps, calls and tools; → [{ progId, prog, line, msg }]
+  async function check(a) {
+    const s = sim(), known = a.id != null && validId(a.id) ? await App.Programs.get(a.id) : null;
+    const prog = { id: a.id != null ? a.id : null, name: typeof a.name === 'string' && a.name ? a.name : known ? known.name : 'Program', robotId: s.rb.id, src: a.src.replace(/\r\n?/g, '\n'), pos: a.pos };
+    const c = await App.Programs.closure(prog);
+    if (sim() !== s) throw new Error('The simulation was closed in the meantime.');
+    return (await PR.simulate(s.planner(s.ax.map(x => x.ref)), prog, c.list, { alive: () => sim() === s })).problems;
   }
 
   // ==================== program host ====================
@@ -592,7 +522,8 @@
     pose() {
       const s = sim();
       if (App.Replay && App.Replay.active) return 'Close the replay first.';
-      return { q: pose(s), xyz: App.Kin.tcp(s.rb, Array.from(s.q)).p.map(x => round3(x * 1000)) };
+      const P = App.Kin.tcp(s.rb, Array.from(s.q));
+      return { q: pose(s), xyz: P.p.map(x => round3(x * 1000)), r: App.Cell.fromT({ R: P.R, t: P.p }).r };
     },
     goto(a) {
       const s = sim();
@@ -602,15 +533,77 @@
     },
     async check(a) {
       if (!validProg(a, sim().n)) return 'The program is damaged.';
-      return { problems: await check(a.src, a.pos) };
+      return { problems: await check(a) };
+    },
+    // joint angles for a tool position; without r the tool points down
+    solve(a) {
+      const s = sim(), e = poseArgs(s, a) || (vec(a.p, 3, 20000) ? null : 'The position is not valid.') || (a.r == null || vec(a.r, 3, 360) ? null : 'The orientation is not valid.')
+        || (a.near == null || vec(a.near, s.n, 36000) ? null : 'The starting position is not valid.');
+      if (e) return e;
+      const near = a.near ? a.near.slice() : pose(s), pl = s.planner(near), w = a.tool != null && a.tool !== pl.world.toolNo ? pl.setTool(a.tool) : null;
+      if (w) return w;
+      const F = frameT(pl, a.frame, pose(s)), T = App.Tf.compose(F, App.Cell.toT(a.p, a.r || [0, 0, 0])), goal = { p: T.t, R: a.r ? T.R : null };
+      const free = PR.solve(pl, goal, near, { free: true }), q = free || PR.solve(pl, goal, near);
+      if (!q) return 'The robot can\'t reach this position (out of reach or soft limit).';
+      const hit = free ? null : pl.col.hit(q.map(x => x * D));
+      return Object.assign({ q: q.map(round3) }, hit ? { warning: pl.col.text(hit) } : {});
+    },
+    // tool position for joint angles
+    xyz(a) {
+      const s = sim(), e = poseArgs(s, a) || (vec(a.q, s.n, 36000) ? null : 'The joint angles are not valid.');
+      if (e) return e;
+      const pl = s.planner(a.q.slice()), w = a.tool != null && a.tool !== pl.world.toolNo ? pl.setTool(a.tool) : null;
+      if (w) return w;
+      const F = frameT(pl, a.frame, pose(s)), P = App.Kin.tcp(pl.rb, a.q.map(x => x * D)), Rt = App.M.T(F.R);
+      return App.Cell.fromT({ R: App.M.mul(Rt, P.R), t: App.M.mv(Rt, App.V.sub(P.p, F.t)) });
+    },
+    // all arm configurations that reach the tool position of q
+    async configs(a) {
+      const s = sim(), e = poseArgs(s, a) || (vec(a.q, s.n, 36000) ? null : 'The joint angles are not valid.');
+      if (e) return e;
+      if (!App.Config || !App.Config.list) return 'The arm configurations are not available.';
+      if (a.tool == null || a.tool === s.world.toolNo) return { list: await App.Config.list(s, a.q.slice()) };
+      const pl = s.planner(a.q.slice()), w = pl.setTool(a.tool);
+      return w || { list: await App.Config.list(pl, a.q.slice()) };
+    },
+    scene() {
+      const s = sim(), w = s.world, P = App.Kin.tcp(s.rb, Array.from(s.q)), c = App.Cell.clean(w.cell);
+      // movable parts where they are now
+      w.items.forEach(i => { const o = i.part && c.objects.find(x => x.id === i.id); if (o) Object.assign(o, App.Cell.fromT(i.T)); });
+      return { robot: s.rb.name, reach: Math.round(s.rb.reach * 1000), text: App.Cell.text(c), objects: c.objects, frames: c.frames, tools: App.Tools.clean(w.tools), tool: w.toolNo, pose: App.Cell.fromT({ R: P.R, t: P.p }) };
+    },
+    cell() {
+      const s = sim(), w = s.world, p = App.state.project;
+      return { cell: App.Cell.clean(w.cell), robotId: s.rb.id, lengths: (p && p.lengths) || null, tools: App.Tools.clean(w.tools), tool: w.toolNo, q: pose(s) };
+    },
+    setCell(a) {
+      if (!App.Auth.isEng()) return 'Log in as engineer to change the workstation.';
+      if (!a.cell || typeof a.cell !== 'object') return 'The workstation is not valid.';
+      if (runner.active() || ui.starting) return 'A program is running. Stop it before changing the workstation.';
+      return App.Session.setCell(a.cell);
     },
   };
+  const vec = (v, n, max) => Array.isArray(v) && v.length === n && v.every(x => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= max);
+  function poseArgs(s, a) {
+    if (a.tool != null && !(Number.isInteger(a.tool) && a.tool >= 0 && a.tool <= s.world.tools.length)) return `Tool ${String(a.tool).slice(0, 10)} does not exist.`;
+    if (a.frame != null && !frames(s).some(f => f.ref === a.frame)) return `The frame ${String(a.frame).slice(0, 10)} does not exist in this workstation.`;
+    return null;
+  }
+  const frames = s => [{ ref: 'BASE', name: 'Base' }, { ref: 'TOOL', name: 'Tool' }].concat(((s.world && s.world.cell && s.world.cell.frames) || []).map(f => ({ ref: 'UF' + f.n, name: f.name })));
+  // frame in base axes; TOOL is the present tool position of the robot
+  function frameT(pl, ref, q) {
+    if (ref == null || ref === 'BASE') return App.Tf.I();
+    if (ref === 'TOOL') { const P = App.Kin.tcp(pl.rb, q.map(x => x * D)); return { R: P.R, t: P.p }; }
+    return pl.world.frame(ref);
+  }
   App.ProgHost = {
     status() {
-      const s = sim(), p = ui.prog;
+      const s = sim(), p = ui.prog, w = s && s.world, c = s && runner.cur(), act = !!s && (runner.active() || ui.starting);
       return {
+        curId: c ? c.id : null, ids: act ? runner.programs().map(x => x.id) : [], note: s ? runner.note : '',
+        tool: w ? w.toolNo : 0, tools: w ? w.tools.map((t, i) => ({ n: i + 1, name: t.name, type: t.type, set: !!t.set })) : [], frames: s ? frames(s) : [], cell: w && w.cell ? w.cell.name : null,
         online: !!s, robotId: s ? s.rb.id : null, robotName: s ? s.rb.name : null, programId: s && p ? p.id : null,
-        state: runner.state, active: !!s && runner.active(), line: s && runner.code ? runner.curLine() : -1, msg: runner.msg || '',
+        state: runner.state, active: act, line: s && runner.code ? runner.curLine() : -1, msg: runner.msg || '',
         simRunning: !!(s && s.running), estop: !!(s && s.estop), replay: !!(App.Replay && App.Replay.active),
       };
     },
@@ -628,21 +621,22 @@
   App.on('prog', () => { if (ui.pending && !runner.active()) reload(); refresh(); });
   App.on('programs', onPrograms);
   App.on('project', () => {
-    if (!sim() && ui.prog) { setProg(null); ui.inLib = null; ui.list = []; ui.listSeq++; cache.sim = null; render(); } else refresh();
+    if (!sim() && ui.prog) { setProg(null); ui.inLib = null; ui.list = []; ui.listSeq++; cache.sim = null; ui.starting = false; ui.startSeq++; ui.building = false; render(); } else refresh();
   });
   App.on('live', () => {
-    if (!sim()) return;
+    const s = sim();
+    if (!s) return;
+    if (!s.running) runner.rest();
     if (ui.pending && !runner.active()) reload();
     refresh();
-    if (ui.el) { updateRanges(); paintAxes(); }
   });
   App.on('robot', () => { const s = sim(); cache.sim = null; if (s) s.timeScale = ui.scale; render(); });
-  App.on('config', () => { cache.sim = null; ui.rows.forEach(r => { r.limit = ''; r.r = null; }); if (ui.el) paintAxes(); });
-  App.on('select', markSel);
+  ['config', 'cell', 'tool'].forEach(ev => App.on(ev, () => { cache.sim = null; if (ev !== 'config') refresh(); }));
 
   App.Control = {
     build, loadProgram, getProgram, runner, setScale, get scale() { return ui.scale; },
     run, step, hold, stop, startStop, reset,
-    range, atRest, moveAxis, // shared with js/tree.js and js/tuning.js
+    range, atRest, moveAxis, ensureRunning, blocked, // shared with js/move.js, js/tree.js and js/tuning.js
+    loadDemo,
   };
 })();

@@ -20,19 +20,51 @@
       def, id: def.id, name: def.name, source: def.source || 'library',
       bodies, dofs, n: dofs.length,
       home: def.home ? def.home.slice() : new Array(dofs.length).fill(0),
-      tcp: def.tcp || { body: bodies.length - 1, point: [0, 0, 0] },
+      flange: null, tcp0: null, tcp: null, tool: null, // see flangeOf
       reach: def.reach || 1,
       payloadMax: def.payloadMax || 0,
       markers: def.markers || [],
       joints: dofs.map(i => bodies[i].joint),
       dyn: null,
     };
+    flangeOf(rb, def.tcp || { body: bodies.length - 1, point: [0, 0, 0] });
     setDynamics(rb, null, 0);
     return rb;
   }
 
-  // effective mass properties: optional per-dof mass overrides and a payload point mass at the TCP
-  function setDynamics(rb, massOverride, payload) {
+  // Sets rb.flange (where tools are mounted, z pointing away from the robot) and rb.tcp0 (tool centre point without a tool).
+  // Both are { body, point, R } in the frame of the body. They are the same except for imported arms whose
+  // tool point lies inside the last link: there the flange is the outer face of the mesh.
+  function flangeOf(rb, tcp) {
+    const B = rb.bodies, body = tcp.body, p = tcp.point.slice(), last = B[body].owner >= 0 ? rb.dofs[B[body].owner] : -1, T = last >= 0 ? fk(rb, new Array(rb.n).fill(0)) : null;
+    let R = Array.isArray(tcp.R) && tcp.R.length === 9 ? tcp.R.slice() : null, out = 0;
+    if (last >= 0) {
+      const inv = { R: M.T(T[body].R), t: V.mul(M.mv(M.T(T[body].R), T[body].t), -1) }, rel = i => ({ R: M.mul(inv.R, T[i].R), t: App.Tf.apply(inv, T[i].t) }), L = rel(last);
+      let z = R ? [R[2], R[5], R[8]] : V.nrm(M.mv(L.R, B[last].joint.axis));
+      // extent of the last link (all parts that turn with it) along the axis, seen from the tool point
+      let lo = Infinity, hi = -Infinity;
+      const far = s => { lo = Infinity; hi = -Infinity; B.forEach((b, i) => { if (b.owner !== B[last].dof) return; const E = rel(i), d = M.mv(M.T(E.R), s), o = V.dot(V.sub(E.t, p), s); (b.visuals || []).forEach(v => { const a = v.pos; for (let k = 0; k < a.length; k += 3) { const x = a[k] * d[0] + a[k + 1] * d[1] + a[k + 2] * d[2] + o; if (x < lo) lo = x; if (x > hi) hi = x; } }); }); };
+      if (!R) {
+        // outwards: from the axis to the tool point, or else from the axis before, or else to where the mesh is
+        const prev = B[last].parent >= 0 && B[B[last].parent].owner >= 0 ? rel(rb.dofs[B[B[last].parent].owner]).t : null;
+        let s = V.dot(V.sub(p, L.t), z);
+        if (Math.abs(s) < 1e-3 && prev) s = V.dot(V.sub(L.t, prev), z);
+        if (Math.abs(s) < 1e-3) { far(z); s = Number.isFinite(lo) ? (lo + hi) / 2 : 1; }
+        if (s < 0) z = V.mul(z, -1);
+        const x0 = [[1, 0, 0], [0, 1, 0]].find(a => Math.abs(V.dot(a, z)) < 0.9), x = V.nrm(V.sub(x0, V.mul(z, V.dot(x0, z)))), y = V.cross(z, x);
+        R = [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+      }
+      if (rb.source !== 'library') { far(z); if (hi > 0.002) out = hi; }
+    }
+    R = (R || M.I()).map(x => (Math.abs(x) < 1e-12 ? 0 : x));
+    rb.tcp0 = { body, point: p, R };
+    rb.flange = { body, point: out ? V.add(p, V.mul([R[2], R[5], R[8]], out)) : p.slice(), R: R.slice() };
+    rb.tcp = { body, point: p.slice(), R: R.slice() };
+  }
+
+  // Effective mass properties: optional per-dof mass overrides, a payload point mass at the flange (tool centre point
+  // without a tool) and further point masses loads = [{ m, p, body }] (tool, held part). rb.dyn.payload is the sum of all of them.
+  function setDynamics(rb, massOverride, payload, loads) {
     const m = [], com = [], I = [];
     rb.bodies.forEach((b, i) => {
       let mi = b.mass || 0, ci = (b.com || [0, 0, 0]).slice(), Ii = (b.inertia || [0, 0, 0, 0, 0, 0, 0, 0, 0]).slice();
@@ -44,15 +76,18 @@
       }
       m.push(mi); com.push(ci); I.push(Ii);
     });
-    const k = rb.tcp.body, mp = Math.max(0, payload || 0);
-    if (mp > 0) {
-      const p = rb.tcp.point, m0 = m[k], c0 = com[k], mt = m0 + mp;
+    let sum = 0;
+    for (const l of [{ m: payload, p: rb.tcp0.point, body: rb.tcp0.body }].concat(loads || [])) {
+      const k = l.body, mp = Math.max(0, l.m || 0), p = l.p;
+      if (!(mp > 0)) continue;
+      sum += mp;
+      const m0 = m[k], c0 = com[k], mt = m0 + mp;
       const c = V.mul(V.add(V.mul(c0, m0), V.mul(p, mp)), 1 / mt);
       const shift = (mass, r) => { const rr = V.dot(r, r); return [0, 1, 2, 3, 4, 5, 6, 7, 8].map(idx => { const a = (idx / 3) | 0, b = idx % 3; return mass * ((a === b ? rr : 0) - r[a] * r[b]); }); };
       I[k] = M.add(M.add(I[k], shift(m0, V.sub(c0, c))), shift(mp, V.sub(p, c)));
       m[k] = mt; com[k] = c;
     }
-    rb.dyn = { m, com, I, payload: mp };
+    rb.dyn = { m, com, I, payload: sum };
   }
 
   // world transforms of all bodies

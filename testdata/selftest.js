@@ -2,7 +2,7 @@
 // Usage (development only): load this file into the running app and call `await App.runSelfTest()`.
 'use strict';
 (function () {
-  const R2D = App.R2D, RB = App.Robot;
+  const R2D = App.R2D, RB = App.Robot, V = App.V;
   App.runSelfTest = async function () {
     const results = [];
     const check = (name, ok, info) => results.push({ name, ok: !!ok, info: info === undefined ? '' : info });
@@ -256,6 +256,43 @@
       p.axes = App.Sim.defaults(RB.create(def)).map(c => { const o = {}; App.Params.KEYS.forEach(k => { if (!App.Params.GAINS.cascade.some(g => g.k === k)) o[k] = c[k]; }); return o; });
       check('Project of version 1.0 is accepted', P.validate(p) === null, P.validate(p) || '');
       check('Project: control type is checked', !!P.validate(Object.assign({}, p, { control: 'x' })) && !P.validate(Object.assign({}, p, { control: 'cascade' })));
+    }
+    // ---------- workstation, tools, projects (engine) ----------
+    for (const id of App.Library.ids()) {
+      const def = App.Library.get(id), rb0 = RB.create(def), tl = App.Tools.create('gripper'); tl.tcp = App.Tools.tip(tl); tl.set = true;
+      const cell = App.Cell.template('pallet', rb0), mk = () => { const rb = RB.create(def); return new App.Sim.Sim(rb, App.Sim.defaults(rb), 0, { cell, tools: [tl], tool: 1 }); };
+      const s = mk(), w = s.world, pl = s.planner(), at = pl.world.items.find(i => i.name === 'Box 1').T.t.slice(), home = Array.from(rb0.home, x => x * R2D);
+      check(`${id}: templates are valid`, ['pick', 'pallet', 'weld'].every(t => !App.Cell.validate(App.Cell.template(t, rb0))));
+      const q = App.Program.solve(pl, { p: V.add(at, [0, 0, 0.025]), R: App.M.rpy(Math.PI, 0, 0) }, home, { free: true }), way = [0, 0.01, 0.02, 0.03, 0.045, 0.06, 0.08, 0.1].map(z => q && App.Program.moved(pl, q, [0, 0, z])); // straight up in small moves
+      const go = to => { const e = s.moveTo(to); for (let i = 0; i < 20000 && (i < 50 || s.ax.some(a => Math.abs(a.refv) > 0)); i++) s.tick(); ticks(s, 200); return e; };
+      s.start(); const e1 = way.some(x => !x) || way.slice().reverse().map(go).find(e => e), e2 = w.hand(false); ticks(s, 1000); const held = w.holding && w.holding.name;
+      ticks(s, 3000); const B2 = w.items.find(i => i.name === 'Box 2'), wait = V.len(V.sub(B2.T.t, at)); const e3 = way.map(go).find(e => e); ticks(s, 4000);
+      check(`${id}: gripper takes a box from the conveyor`, !e1 && !e2 && !e3 && held === 'Box 1' && !s.alarms.length, String(e1 || e2 || e3 || held));
+      check(`${id}: next box waits, then comes to the same place`, wait > 0.05 && V.len(V.sub(B2.T.t, at)) < 1e-4, `${(wait * 1000).toFixed(0)} mm`);
+      s.setTarget(1, 170); const h = s.hit, p = h && s.col.where(h.pair, h.q);
+      { // only a frame is changed: the held part and the other parts stay
+        const c = JSON.parse(JSON.stringify(cell)), was = w.items.map(i => i.T.t.join()).join(); c.frames.push({ n: 9, name: 'Test', p: [100, 0, 0], r: [0, 0, 0] });
+        const e = s.setCell(c); check(`${id}: changing a frame moves no part`, !e && !!w.holding && w.items.map(i => i.T.t.join()).join() === was && !!w.frame('UF9'), e || '');
+      }
+      check(`${id}: refused motion shows its place`, !!p && h.kind === 'refused' && p.d < 0.03 && p.p.every(Number.isFinite), h ? s.col.text(h.pair) : '');
+      s.reset(true); check(`${id}: reset puts everything back`, !s.hit && !w.holding && w.items.every(i => !i.part || V.len(V.sub(i.T.t, i.home.t)) < 0.12));
+    }
+    {
+      const def = App.Library.get('abb-irb120'), rec = App.Projects.create({ name: 'Test', robotId: def.id, robotName: def.name, demoId: 'pick', cell: App.Cell.template('pick', RB.create(def)), tools: [App.Tools.create('torch')], tool: 1 });
+      const back = App.Projects.fromFile(App.Projects.toFile(rec, def)).record;
+      check('Workstation, tools and demo stay in the file', ['demoId', 'cell', 'tools', 'tool'].every(k => JSON.stringify(back[k]) === JSON.stringify(rec[k])));
+      check('Wrong workstation is refused', !!App.Projects.validate(Object.assign({}, rec, { cell: { objects: [{}] } })) && !!App.Projects.validate(Object.assign({}, rec, { demoId: '<b>' })));
+    }
+    for (const id of App.Library.ids()) { // a tool or an open gripper that would stand inside something is refused
+      const def = App.Library.get(id), rb = RB.create(def), x = Math.round(def.reach * 0.55 * (def.reach < 10 ? 1000 : 1)), tl = App.Tools.create('gripper'); tl.tcp = App.Tools.tip(tl); tl.set = true;
+      const mk = (cell, tool) => new App.Sim.Sim(rb, App.Sim.defaults(rb), 0, { cell: Object.assign({ name: 'T', frames: [] }, cell), tools: [tl], tool }), home = Array.from(rb.home, v => v * R2D);
+      const put = (s, q) => { s.ax.forEach((a, k) => { a.ref = a.target = q[k]; a.refv = 0; s.q[k] = q[k] / R2D; s.qPrev[k] = s.q[k]; s.cfg[k].sp = q[k]; }); s.bumplessIntegrators(); };
+      const t = mk({ objects: [{ id: 't', type: 'table', name: 'Table', size: [300, 300, 120], p: [x, 0, 0] }] }, 0), q = App.Program.solve(t.planner(), { p: [x / 1000, 0, 0.18], R: null }, home, { free: true });
+      if (q) { put(t, q); t.start(); }
+      const e = q && t.setTool(1); check(`${id}: tool without room is refused`, !!e && /no room/.test(e) && t.world.toolNo === 0, e || 'no position');
+      const g = mk({ objects: [{ id: 'w', type: 'box', name: 'Wall', size: [60, 200, 120], p: [x + 45, 0, 0] }] }, 1); g.start(); g.world.hand(false); ticks(g, 1000);
+      const r = App.Program.solve(g.planner(), { p: [x / 1000, 0, 0.1], R: null }, home, { free: true, turns: [0] }); if (r) put(g, r);
+      const o = r && g.world.hand(true); check(`${id}: gripper without room stays closed`, !!o && /no room/.test(o) && g.world.opening === 0, o || 'no position');
     }
     const failed = results.filter(r => !r.ok);
     return { passed: results.length - failed.length, failed: failed.length, results };

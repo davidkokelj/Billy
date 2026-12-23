@@ -2,12 +2,13 @@
 // Runs docked in the simulator (host = App.ProgHost) and in its own window (host = App.Link.connect()).
 'use strict';
 (function () {
-  const { esc } = App, PR = App.Program, ls = App.Store.ls;
+  const { esc } = App, PR = App.Program, LN = App.Lines, ls = App.Store.ls;
   const LH = 20, PAD = 6, PADX = 8, OVER = 25;          // line height, paddings [px] (same values in editor.css), lines drawn beyond the view
   const SAVE_MS = 800, NARROW = 560, MAX_UNDO = 1000;
   const OFF = { online: false, robotId: null, robotName: '', programId: null, state: 'idle', active: false, line: -1, msg: '', simRunning: false, estop: false, replay: false };
   const NOT_CONNECTED = 'Simulator not connected. Open a simulation in ArmCtrl.';
-  const KEYWORD = /^\s*(?:(?:MOV[JLC]|TIMER|JUMP|NOP|END)\b|\*)/i, COMMENT = /^\s*'/;
+  const COMMENT = /^\s*'/, NOPOS = /^\s*(?:'|(?:CALL|MSG)\b)/i;  // NOPOS: free text, no position names in it
+  const SIDES = ['explorer', 'search', 'positions', 'lines', 'assistant'];
 
   const svg = p => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
   const IC = {
@@ -17,18 +18,9 @@
     redo: svg('<path d="M15.5 5L19.5 9L15.5 13M19.5 9H10A5 5 0 0 0 10 19H15"/>'),
     runfrom: svg('<path d="M4 5H11M4 10H8M4 15H8M4 20H11"/><path d="M12 7.5L20.5 12.5L12 17.5Z" fill="currentColor"/>'),
     up: svg('<path d="M6 14.5L12 8.5L18 14.5"/>'), down: svg('<path d="M6 9.5L12 15.5L18 9.5"/>'), right: svg('<path d="M9.5 6L15.5 12L9.5 18"/>'),
-  };
-
-  const HELP = {
-    MOVJ: ['MOVJ P001 VJ=25.00', 'Joint motion, the fastest way to a position. VJ: 0.01–100 % of the axis speed.'],
-    MOVL: ['MOVL P001 V=150.0', 'Straight line of the tool point. V: 0.1–2000 mm/s.'],
-    MOVC: ['MOVC P001 V=120.0', 'Circular arc. Needs 3, 5, 7 … MOVC lines in a row: start, middle, end.'],
-    TIMER: ['TIMER T=0.50', 'Waits. T: 0.01–600 s.'],
-    JUMP: ['JUMP *LABEL', 'Continues at the label.'],
-    LABEL: ['*LABEL', 'Jump target. Up to 12 characters: A–Z, 0–9 and _.'],
-    NOP: ['NOP', 'Does nothing.'],
-    END: ['END', 'End of the program.'],
-    COMMENT: ["' text", 'Comment. The robot ignores this line.'],
+    lines: svg('<path d="M5 4H19V20H5ZM8.5 8.5H15.5M8.5 12H15.5M8.5 15.5H12.5"/>'),
+    chat: svg('<path d="M4 5H20V16.5H11L6.5 20.5V16.5H4ZM8 9H16M8 12.5H13"/>'),
+    hint: svg('<path d="M4 6.5H20M4 11H9"/><path d="M12.5 11H20V19.5H12.5ZM15 14H17.5M15 16.8H17.5"/>'),
   };
 
   const ui = {
@@ -37,8 +29,11 @@
     s: OFF, skey: '', rows: new Map(), cw: 0, before: null, comp: null, userScroll: 0, shown: false,
     autoId: null, ready: Promise.resolve(), isReady: false, busy: false, opening: 0,
     speed: { MOVJ: '25.00', MOVL: '100.0', MOVC: '100.0' }, kind: 'MOVJ',
+    auto: true, hush: null, ghost: null,                 // suggestions while typing; line where Escape hid them; predicted rest of the line
+    ctx: null, follow: true, followAt: 0, follow1: null,         // follow into called programs; program to go back to
+    asstW: 380, asst: false, lineOpen: null, lineShut: new Set(),
     f: { open: false, rep: false, cs: false, word: false, hits: [], by: new Map() },
-    q: { cs: false, word: false, seq: 0 }, pop: null, pal: null, model: { key: '', bad: false },
+    q: { cs: false, word: false, seq: 0 }, pop: null, pal: null, model: { key: '', bad: false, id: null, off: null, tool: null },
   };
   let ta, sheet, layer, gutter, scroll;
   const $e = id => ui.root.querySelector('#ed-' + id);
@@ -64,7 +59,7 @@
   function mkDoc(r) {
     const src = norm(r.src);
     const d = { id: r.id, name: r.name, robotId: r.robotId, robotName: r.robotName, createdAt: r.createdAt, src, pos: r.pos,
-      base: { src, pos: r.pos, modifiedAt: r.modifiedAt }, undo: [], redo: [], sel: [0, 0], top: 0, left: 0, syntax: [], motion: [], errs: new Map(),
+      base: { src, pos: r.pos, modifiedAt: r.modifiedAt }, undo: [], redo: [], sel: [0, 0], top: 0, left: 0, syntax: [], calls: [], callIns: [], motion: [], others: [], errs: new Map(),
       snip: null, timer: 0, ptimer: 0, chain: Promise.resolve(true), clash: null, gone: false, restore: false, closed: false, err: '' };
     derive(d); syntax(d);
     return d;
@@ -88,7 +83,7 @@
     if (d.used) return d.used;
     const u = new Map();
     d.lines.forEach((t, i) => {
-      if (COMMENT.test(t)) return;
+      if (NOPOS.test(t)) return;
       const m = /\bP\d{3}\b/i.exec(t);
       if (m) { const n = m[0].toUpperCase(); if (!u.has(n)) u.set(n, []); u.get(n).push(i); }
     });
@@ -96,12 +91,24 @@
   }
   function syntax(d) {
     clearTimeout(d.ptimer); d.ptimer = 0;
-    d.syntax = PR.parse(d.src, d.pos).errors;
-    mapErrors(d);
+    const p = PR.parse(d.src, d.pos);
+    d.syntax = p.errors; d.callIns = p.ins.filter(i => i.op === 'CALL');
+    checkCalls(d); mapErrors(d);
+  }
+  const callKey = n => String(n).replace(/\s+/g, ' ').trim().toLowerCase();
+  const called = (d, name) => ui.list.find(r => r.robotId === d.robotId && callKey(r.name) === callKey(name)) || null;
+  // CALL lines whose program doesn't exist; returns true when the result changed
+  function checkCalls(d) {
+    const old = JSON.stringify(d.calls);
+    d.calls = !ui.listOk ? [] : d.callIns.map(i => {
+      const r = called(d, i.name);
+      return r && r.id !== d.id ? null : r ? { line: i.line, msg: 'A program can\'t call itself' } : { line: i.line, msg: `Program "${i.name}" does not exist for this robot`, name: i.name };
+    }).filter(Boolean);
+    return JSON.stringify(d.calls) !== old;
   }
   function mapErrors(d) {
     d.errs = new Map();
-    d.syntax.concat(d.motion).forEach(p => { if (!d.errs.has(p.line)) d.errs.set(p.line, []); d.errs.get(p.line).push(p.msg); });
+    d.syntax.concat(d.calls, d.motion).forEach(p => { if (!d.errs.has(p.line)) d.errs.set(p.line, []); d.errs.get(p.line).push(p.msg); });
   }
 
   // ---------- editing: every change goes through apply() ----------
@@ -116,30 +123,63 @@
     const u = d.undo[d.undo.length - 1], now = Date.now();
     const join = u && e.kind && u.kind === e.kind && !d.redo.length && now - u.at < 1500 && !e.pos1 && !u.pos1;
     d.redo = [];
+    if (join && e.kind === 'same' && e.from === u.from && e.del === u.ins) { u.ins = e.ins; u.after = e.after; u.at = now; return; }
     if (join && e.kind === 'ins' && !e.del && !e.ins.includes('\n') && e.from === u.from + u.ins.length) { u.ins += e.ins; u.after = e.after; u.at = now; return; }
     if (join && e.kind === 'del' && !e.ins && !u.ins && e.from + e.del.length === u.from) { u.del = e.del + u.del; u.from = e.from; u.after = e.after; u.at = now; return; }
     if (join && e.kind === 'del' && !e.ins && !u.ins && e.from === u.from) { u.del += e.del; u.after = e.after; u.at = now; return; }
     e.at = now; d.undo.push(e);
     if (d.undo.length > MAX_UNDO) d.undo.shift();
   }
+  // A change of a placeholder that the block uses more than once: one change that covers all its places, or null.
+  // The stop that is edited becomes the current one, also when it was reached with the mouse.
+  function mirrored(d, x) {
+    const s = d.snip, end = x.from + x.del.length, has = c => x.from >= c[0] && end <= c[1];
+    if (!s) return null;
+    if (!has(s.stops[s.i])) { const j = s.stops.findIndex(has); if (j < 0) return null; s.i = j; }
+    const c = s.stops[s.i], M = c[3] == null ? [] : s.mirrors.filter(m => m[2] === c[3]);
+    if (!M.length || x.ins.includes('\n')) return null;
+    const word = d.src.slice(c[0], x.from) + x.ins + d.src.slice(end, c[1]), last = M[M.length - 1][1], grow = q => word.length - (q[1] - q[0]);
+    let ins = word, at = c[1];
+    M.forEach(m => { ins += d.src.slice(at, m[0]) + word; at = m[1]; });
+    const move = q => (q <= c[0] ? q : q + grow(c) + M.reduce((n, m) => n + (m[1] <= q ? grow(m) : 0), 0));
+    const range = q => { const a = move(q[0]); return [a, a + (q === c || M.includes(q) ? word.length : q[1] - q[0]), ...q.slice(2)]; };
+    return { from: c[0], del: d.src.slice(c[0], last), ins, snip: { i: s.i, stops: s.stops.map(range), mirrors: s.mirrors.map(range) } };
+  }
   function shiftSnip(d, from, del, ins) {
     const s = d.snip;
     if (!s) return;
     const end = from + del, dl = ins - del, c = s.stops[s.i];
     if (from < c[0] || end > c[1]) { d.snip = null; return; }
-    s.stops.forEach((x, j) => { if (j === s.i) x[1] += dl; else if (x[0] >= end) { x[0] += dl; x[1] += dl; } });
+    s.stops.concat(s.mirrors).forEach(x => { if (x === c) x[1] += dl; else if (x[0] >= end) { x[0] += dl; x[1] += dl; } });
+  }
+  // Brings the text field to d.src. In a long program the browser is much faster with small edit commands inside one line than
+  // with writing the field, but slower with edit commands over several lines. So: changed lines one by one, else write the field.
+  function fillText(d, hint) {
+    const x = diff(ta.value, d.src, hint), A = x.del.split('\n'), B = x.ins.split('\n'), n = A.length;
+    if (!x.del && !x.ins) return;
+    if (document.activeElement === ta && !ta.readOnly && !ui.comp && x.del.length + x.ins.length < 2000 && (n === B.length ? n < 40 : n + B.length === 3)) {
+      const L = [], top = scroll.scrollTop, left = scroll.scrollLeft;
+      if (n !== B.length) L.push(x);
+      else { let at = x.from; A.forEach((t, i) => { if (t !== B[i]) { const y = diff(t, B[i]); y.from += at; L.push(y); } at += t.length + 1; }); }
+      ui.self = true;
+      try { for (const y of L.reverse()) { ta.setSelectionRange(y.from, y.from + y.del.length); document.execCommand(y.ins ? 'insertText' : 'delete', false, y.ins); } } finally { ui.self = false; }
+      if (scroll.scrollTop !== top) scroll.scrollTop = top;
+      if (scroll.scrollLeft !== left) scroll.scrollLeft = left;
+    } else ta.setRangeText(x.ins, x.from, x.from + x.del.length);
+    if (ta.value !== d.src) ta.value = d.src;
   }
   function apply(d, from, del, ins, sel, pos, native) {
     d.src = d.src.slice(0, from) + ins + d.src.slice(from + del);
     if (pos) d.pos = pos;
     d.sel = sel.slice();
     if (d.motion.length) { d.motion = []; mapErrors(d); }
+    d.others = []; ui.docs.forEach(x => { if (x.others.length) x.others = x.others.filter(p => p.progId !== d.id); });
+    ui.ghost = null;
     shiftSnip(d, from, del, ins.length);
     derive(d);
     if (d === cur()) {
       if (!native) {
-        if (del || ins) ta.setRangeText(ins, from, from + del);
-        if (ta.value !== d.src) ta.value = d.src;
+        if (del || ins) fillText(d, from);
         ta.setSelectionRange(sel[0], sel[1]);
       }
       if (ui.f.open) computeHits();
@@ -156,7 +196,12 @@
     text = norm(text);
     const x = diff(d.src, text, o.hint), pos = o.pos && o.pos !== d.pos ? o.pos : null;
     if (!x.del && !x.ins && !pos) return false;
-    const after = o.sel || [x.from + x.ins.length, x.from + x.ins.length];
+    const after = o.sel || [x.from + x.ins.length, x.from + x.ins.length], m = ui.comp || pos ? null : mirrored(d, x);
+    if (m) {
+      if (o.record !== false) record(d, { from: m.from, del: m.del, ins: m.ins, before: o.before || d.sel.slice(), after: after.slice(), pos0: null, pos1: null, kind: 'same' });
+      d.snip = null; apply(d, m.from, m.del.length, m.ins, after, null, false); d.snip = m.snip;
+      return true;
+    }
     if (o.record !== false) record(d, { from: x.from, del: x.del, ins: x.ins, before: o.before || d.sel.slice(), after: after.slice(), pos0: pos ? d.pos : null, pos1: pos, kind: o.kind || null });
     apply(d, x.from, x.del.length, x.ins, after, pos, o.native);
     return true;
@@ -174,7 +219,8 @@
   }
 
   // ---------- rights ----------
-  const running = id => { const s = st(); return !!(s.online && s.active && s.programId === id); };
+  const inUse = (s, id) => !!(s.online && s.active && (Array.isArray(s.ids) && s.ids.length ? s.ids.includes(id) : s.programId === id));
+  const running = id => inUse(st(), id);               // also true for the programs that the running one calls
   const canEdit = d => !!d && eng() && !running(d.id);
   async function mayEdit(id) {
     if (!(await App.Auth.requireEng())) return false;
@@ -192,11 +238,10 @@
     clearTimeout(d.timer);
     d.timer = d.closed || !dirty(d) ? 0 : setTimeout(() => save(d), SAVE_MS);
   }
-  const upper = t => (KEYWORD.test(t) ? t.replace(/[a-z]+/g, x => x.toUpperCase()) : t);
   function save(d, explicit) {
     clearTimeout(d.timer); d.timer = 0;
     if (explicit && canEdit(d) && !ui.comp) {
-      const t = d.lines.map(upper).join('\n');
+      const t = d.lines.map(LN.upper).join('\n');
       if (t !== d.src) { change(d, t, { sel: d.sel.slice() }); clearTimeout(d.timer); d.timer = 0; }
     }
     d.chain = d.chain.then(() => doSave(d)).catch(e => { console.error(e); return false; });
@@ -256,6 +301,14 @@
     return save(d);
   }
 
+  // buttons of the bar "changed / deleted in another window"
+  async function settle(d, how) {
+    if (!d || !(await mayEdit(d.id)) || d.closed) return;
+    if (how === 'restore') { if (d.gone) { d.restore = true; await save(d); } return; }
+    if (!d.clash) return;                                // solved in the meantime
+    if (how === 'mine') await keepMine(d); else { adopt(d, d.clash); refresh(); }
+  }
+
   // ==================== open documents ====================
   const tabKey = () => 'ed.tabs.' + (ui.standalone ? 'window' : 'dock');
   const saveTabs = () => { if (ui.isReady) ls.set(tabKey(), { ids: [...ui.docs.keys()], id: ui.id }); };
@@ -282,7 +335,7 @@
       }
       if (ui.id !== id) activate(id);
       if (at) select(cur(), at.line, at.from || 0, at.to != null ? at.to : at.from || 0);
-      if (ui.narrow && ui.side && ui.side !== 'positions') setSide(null);
+      if (ui.narrow && ui.side && ui.side !== 'positions' && ui.side !== 'assistant') setSide(null);
       if (!quiet) focus();
       return true;
     } catch (e) { console.error(e); App.toast('The program could not be opened: ' + ((e && e.message) || e), 'error', 6000); return false; } finally { ui.opening--; }
@@ -291,7 +344,7 @@
     const old = cur();
     if (old) old.snip = null;
     if (ui.comp) compositionEnd();
-    closePop();
+    closePop(); ui.ghost = null; ui.hush = null;
     ui.id = ui.docs.has(id) ? id : null;
     const d = cur();
     $e('area').hidden = !d; $e('help').hidden = !d; $e('empty').hidden = !!d;
@@ -303,6 +356,7 @@
     }
     saveTabs(); refresh(); paint(); caretInfo(); renderPositions(); renderProblems(); checkModel();
     const t = ui.root.querySelector('.ed-tab.on'); if (t) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (d) setTimeout(() => { const n = Object.keys(d.pos).sort().slice(0, 40); n.forEach(x => tcp(d.robotId, d.pos[x])); }, 150); // ready before the first list of positions
   }
   function drop(d) {
     const ids = [...ui.docs.keys()], i = ids.indexOf(d.id);
@@ -351,10 +405,12 @@
     if (ta.scrollTop) ta.scrollTop = 0;
     if (ta.scrollLeft) ta.scrollLeft = 0;
   }
-  const TOK = /(\*\w*)|\b(MOVJ|MOVL|MOVC)\b|\b(TIMER|JUMP|NOP|END)\b|\b(P\d{3})\b|\b(VJ|V|T)(?==)|(\d+(?:\.\d+)?)/gi;
+  const TOK = /(\*\w*)|\b(MOVJ|MOVL|MOVC|IMOV)\b|\b(TIMER|JUMP|IF|NOP|END|RET|SET|INC|DEC|TOOL|FRAME|HAND|SHIFT|ARCON|ARCOF|OPEN|CLOSE|OFF|BASE|UF\d)\b|\b([PB]\d{3})\b|\b(VJ|V|T|R?[XYZ])(?==)|(-?\d+(?:\.\d+)?)/gi;
   const TCLS = ['', 'l', 'k', 'w', 'p', 'a', 'n'];
   function hl(t) {
     if (COMMENT.test(t)) return `<span class="ed-c">${esc(t)}</span>`;
+    const f = /^(\s*)(CALL|MSG)\b(.*)$/i.exec(t);
+    if (f) return `${f[1]}<span class="ed-w">${f[2]}</span><span class="ed-${/^c/i.test(f[2]) ? 'l' : 's'}">${esc(f[3])}</span>`;
     let out = '', at = 0;
     for (const m of t.matchAll(TOK)) {
       let g = 1; while (g < 6 && m[g] === undefined) g++;
@@ -363,21 +419,21 @@
     }
     return out + esc(t.slice(at));
   }
-  function lineHtml(t, hits, bad) {
-    let h = '';
+  function lineHtml(t, hits, bad, ghost) {
+    let h = ''; const g = ghost ? `<span class="ed-gt">${esc(ghost)}</span>` : '';
     if (hits) {
       let x = 0; h = '<div class="ed-mk">';
       hits.forEach(k => { h += esc(t.slice(x, k.from)) + `<mark${k.cur ? ' class="cur"' : ''}>${esc(t.slice(k.from, k.to))}</mark>`; x = k.to; });
       h += '</div>';
     }
-    if (!bad) return `${h}<div class="ed-tx">${hl(t)}</div>`;
+    if (!bad) return `${h}<div class="ed-tx">${hl(t)}${g}</div>`;
     const n = /^\s*/.exec(t)[0].length;
-    return `${h}<div class="ed-tx">${esc(t.slice(0, n))}<span class="ed-sq">${hl(t.slice(n))}</span></div>`;
+    return `${h}<div class="ed-tx">${esc(t.slice(0, n))}<span class="ed-sq">${hl(t.slice(n))}</span>${g}</div>`;
   }
   // kind 1 = the robot is at this line, 2 = next start line
   function markOf(d) {
     const s = ui.s;
-    if (!s.online || s.programId !== d.id || !(s.line >= 0) || (!s.active && s.state === 'end')) return { line: -1, kind: 0 };
+    if (!s.online || (s.curId || s.programId) !== d.id || !(s.line >= 0) || (!s.active && s.state === 'end')) return { line: -1, kind: 0 };
     return { line: s.line, kind: s.active ? 1 : 2 };
   }
   const caretOff = () => (ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd);
@@ -395,9 +451,9 @@
         r.ln.style.top = r.gn.style.top = PAD + i * LH + 'px'; r.gn.textContent = i + 1;
         layer.appendChild(r.ln); gutter.appendChild(r.gn); ui.rows.set(i, r);
       }
-      const t = d.lines[i], errs = d.errs.get(i), hits = ui.f.open ? ui.f.by.get(i) : null;
-      const key = (errs ? '1' : '0') + (hits ? hits.map(h => `${h.from}-${h.to}${h.cur ? '!' : ''}`).join() : '') + '|' + t;
-      if (r.key !== key) { r.key = key; r.ln.innerHTML = lineHtml(t, hits, !!errs); }
+      const t = d.lines[i], errs = d.errs.get(i), hits = ui.f.open ? ui.f.by.get(i) : null, ghost = ui.ghost && ui.ghost.li === i ? ui.ghost.rest : '';
+      const key = (errs ? '1' : '0') + (hits ? hits.map(h => `${h.from}-${h.to}${h.cur ? '!' : ''}`).join() : '') + '|' + ghost + '|' + t;
+      if (r.key !== key) { r.key = key; r.ln.innerHTML = lineHtml(t, hits, !!errs, ghost); }
       const cls = (i === caret ? ' cur' : '') + (errs ? ' err' : '') + (mk.line === i ? (mk.kind === 1 ? ' run' : ' next') : '');
       if (r.cls !== cls) { r.cls = cls; r.ln.className = 'ed-ln' + cls; r.gn.className = 'ed-gn' + cls; }
       const gt = errs ? errs.join('\n') : mk.line === i ? (mk.kind === 1 ? 'The robot is here' : 'Next start line') : '';
@@ -440,9 +496,8 @@
     let h;
     if (errs) h = `<span class="ed-herr">${esc(errs[0])}</span>`;
     else {
-      const m = COMMENT.test(t) ? ['', 'COMMENT'] : /^\s*\*/.test(t) ? ['', 'LABEL'] : /^\s*([A-Za-z]+)/.exec(t), k = m ? m[1].toUpperCase() : '';
-      const x = Object.prototype.hasOwnProperty.call(HELP, k) ? HELP[k] : null;
-      h = x ? `<code>${esc(x[0])}</code><span>${esc(x[1])}</span>` : '<span>Type an instruction. Ctrl+Space shows all of them.</span>';
+      const x = LN.help(t);
+      h = x ? `<code>${esc(x.syntax)}</code><span title="${esc(x.text)}">${esc(x.title)}. ${esc(x.limits || x.text)}</span>` : '<span>Type an instruction. Ctrl+Space shows suggestions, Tab goes into the open list.</span>';
     }
     setHtml($e('help'), h);
   }
@@ -453,20 +508,22 @@
     d.sel = [a, b];
     if (d.snip) { const s = d.snip.stops, l = lineAt(d, a); if (l < lineAt(d, s[0][0]) || l > lineAt(d, s[s.length - 1][1])) d.snip = null; }
     if (ui.pop && ui.pop.at !== a) closePop();
+    if (ui.ghost && ui.ghost.at !== a) ui.ghost = null;
+    if (ui.hush && ui.hush.li !== lineAt(d, a)) ui.hush = null;
     paint(); caretInfo();
   }
 
   // ---------- input ----------
   function onInput(e) {
     const d = cur();
-    if (!d) return;
+    if (!d || ui.self) return;
     const sel = [ta.selectionStart, ta.selectionEnd], before = ui.before || d.sel, type = e.inputType || '';
     ui.before = null;
     if (!canEdit(d) && !ui.comp) { ta.value = d.src; ta.setSelectionRange(d.sel[0], d.sel[1]); refuse(); return; }
     const typed = type === 'insertText', del = type.startsWith('delete') && type !== 'deleteByCut' && type !== 'deleteByDrag';
     change(d, ta.value, { native: true, hint: Math.min(before[0], sel[0]), before: before.slice(), sel, kind: typed ? 'ins' : del ? 'del' : null, record: !ui.comp });
     if (ui.comp) return;
-    if (typed) suggest('type'); else if (del && ui.pop && !ui.pop.soft) suggest('type'); else closePop();
+    if (typed || (del && (ui.auto || (ui.pop && !ui.pop.soft)))) { suggest('type'); ghost(); } else closePop();
   }
   // an IME composition becomes one undo entry
   function compositionEnd() {
@@ -475,6 +532,8 @@
     if (!c || !d || c.id !== d.id) return;
     const sel = [ta.selectionStart, ta.selectionEnd];
     if (ta.value !== d.src) change(d, ta.value, { native: true, sel, record: false });
+    const m = d.snip && mirrored(d, { from: d.snip.stops[d.snip.i][1], del: '', ins: '' });
+    if (m && m.ins !== m.del) { d.snip = null; apply(d, m.from, m.del.length, m.ins, sel, null, false); d.snip = m.snip; }
     const x = diff(c.src, d.src, c.sel[0]);
     if (x.del || x.ins) record(d, { from: x.from, del: x.del, ins: x.ins, before: c.sel, after: sel, pos0: null, pos1: null, kind: null });
   }
@@ -523,8 +582,9 @@
     if (d.snip) { const s = d.snip.stops; a = b = lineEnd(d, lineAt(d, s[s.length - 1][1])); d.snip = null; }
     closePop();
     const s = d.starts[lineAt(d, a)], left = d.src.slice(s, a), ind = /^[ \t]*/.exec(left)[0], at = a + 1 + ind.length;
-    change(d, d.src.slice(0, s) + upper(left) + '\n' + ind + d.src.slice(b), { sel: [at, at] });
+    change(d, d.src.slice(0, s) + LN.upper(left) + '\n' + ind + d.src.slice(b), { sel: [at, at] });
     reveal(d, lineAt(d, at));
+    ui.hush = null; atBlank();
   }
   // the text box shows all its lines, so the browser would jump to the end
   function page(dir, shift) {
@@ -537,54 +597,120 @@
 
   // ==================== completion and snippets ====================
   function firstFree(pos) { for (let i = 1; i <= 999; i++) { const n = 'P' + String(i).padStart(3, '0'); if (!pos[n]) return n; } return null; }
-  function labels(d) {
-    const out = [];
-    d.lines.forEach(t => { const m = /^\s*\*([A-Z0-9_]{1,12})\s*$/i.exec(t); if (m && !out.includes(m[1].toUpperCase())) out.push(m[1].toUpperCase()); });
-    return out;
+  // what js/lines.js needs to know about the line li
+  // the last one is kept, because the list and the grey text ask for the same line one after the other
+  function lineCtx(d, li) {
+    const s = st(), on = s.online && s.robotId === d.robotId, k = ui.ctx;
+    if (k && k.src === d.src && k.c.pos === d.pos && k.c.li === li && k.list === ui.list && k.sk === ui.skey && k.id === d.id) return k.c;
+    ui.ctx = { src: d.src, list: ui.list, sk: ui.skey, id: d.id, c: { lines: d.lines, li, pos: d.pos, speed: ui.speed, tools: (on && s.tools) || [], tool: (on && s.tool) || 0, frames: (on && s.frames) || [],
+      progs: ui.list.filter(r => r.robotId === d.robotId && r.id !== d.id).map(r => r.name).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })) } };
+    return ui.ctx.c;
   }
-  function instructions(d) {
-    const p = Object.keys(d.pos).sort()[0] || 'P001', v = ui.speed;
-    return [
-      { label: 'MOVJ', det: 'joint motion', parts: ['MOVJ ', { p }, ' VJ=', { p: v.MOVJ }] },
-      { label: 'MOVL', det: 'straight line', parts: ['MOVL ', { p }, ' V=', { p: v.MOVL }] },
-      { label: 'MOVC', det: 'arc point', parts: ['MOVC ', { p }, ' V=', { p: v.MOVC }] },
-      { label: 'MOVC arc', det: 'start, middle, end', parts: ['MOVC ', { p }, ` V=${v.MOVC}\nMOVC `, { p }, ` V=${v.MOVC}\nMOVC `, { p }, ' V=', { p: v.MOVC }] },
-      { label: 'TIMER', det: 'wait [s]', parts: ['TIMER T=', { p: '0.50' }] },
-      { label: 'JUMP', det: 'go to a label', parts: ['JUMP *', { p: labels(d)[0] || 'LABEL1' }] },
-      { label: 'LABEL', det: 'jump target', parts: ['*', { p: 'LABEL1' }] },
-      { label: 'NOP', det: 'does nothing', parts: ['NOP'] },
-      { label: 'END', det: 'end of program', parts: ['END'] },
-    ];
+  const predict = c => c.pred || (c.pred = LN.predict(c));
+  // choices for the argument at the end of the text `left`: { part, items, opt, tok }; opt = the line can also be complete here,
+  // tok = what an argument of this kind looks like, so that an existing one is replaced as a whole. rest = text behind the cursor
+  function argItems(d, left, c, rest = '') {
+    let m;
+    const TOK = { pos: /^(?:P\d*|\d+)\b/i, speed: /^(?:VJ?)?(?:\s*=\s*[-+]?[\d.]*)?/i, axis: /^[A-Z]*(?:\s*=\s*[-+]?[\d.]*)?/i, time: /^T?(?:\s*=\s*[-+]?[\d.]*)?/i, num: /^\d*/, word: /^\w*/, val: /^-?\w*/, label: /^\*?\w*/, cond: /^(?:IF(?:\s+|$))?/i, all: /^.*/ };
+    const low = s => s.toLowerCase(), pick = (part, L, opt, tok = 'word') => ({ part, opt: !!opt, tok: TOK[tok], items: L.filter(x => low(x.key || x.label).startsWith(low(part))) });
+    const it = (label, det, text, o) => Object.assign({ label, det, text: text == null ? label : text }, o);
+    if ((m = /^\s*MOV[JLC]\s+(P?\d*)$/i.exec(left))) {
+      const num = /^\d/.test(m[1]), n = m[1].toUpperCase();
+      return { part: m[1], tok: TOK.pos, items: Object.keys(d.pos).sort().filter(x => (num ? x.slice(1).includes(n) : x.startsWith(n))).slice(0, 40).map(x => it(x, xyzText(d, x))) };
+    }
+    if ((m = /^\s*(MOV[JLC])\s+P\d{3}\s+(V?J?=?)$/i.exec(left))) return pick(m[2], [speedItem(d, m[1].toUpperCase(), c)], false, 'speed');
+    if ((m = /^\s*(IMOV|SHIFT)((?:\s+\S+=\S*)*)\s+([A-Z]*)$/i.exec(left))) {
+      const im = /^i/i.test(m[1]), has = m[2].toUpperCase().split(/\s+/).map(x => x.split('=')[0]);
+      const next = [...(m[3] + rest).toUpperCase().matchAll(/([A-Z]+)\s*(?==)/g)].map(x => x[1]), own = next.shift(); has.push(...next);
+      const L = ['X', 'Y', 'Z'].concat(im ? ['RX', 'RY', 'RZ'] : []).filter(x => !has.includes(x)).map(x => it(x + '=', x.length > 1 ? 'turn [°]' : 'distance [mm]', x + '=', { axis: true }));
+      if (im && !next.length && (!own || own === 'V' || m[3])) L.push(it('V=' + (LN.scan(c).speed.MOVL || ui.speed.MOVL), 'speed [mm/s], last word of the line'));
+      if (!im && !m[2]) L.push(it('OFF', 'ends the shift', 'OFF', { line: true }));
+      return im && /\sV=/i.test(m[2]) ? { part: '', items: [], tok: TOK.axis } : pick(m[3], L, true, 'axis');
+    }
+    if ((m = /^\s*CALL\s+(.*)$/i.exec(left))) {
+      const p = low(m[1]), L = c.progs.map(x => it(x, 'program'));
+      return { part: m[1], tok: TOK.all, items: L.filter(x => low(x.label).startsWith(p)).concat(L.filter(x => p && low(x.label).indexOf(p) > 0)).slice(0, 200) };
+    }
+    if ((m = /^\s*TOOL\s+(\d*)$/i.exec(left))) return pick(m[1], [it('0', 'flange, no tool')].concat(c.tools.filter(t => t.n > 0).map(t => it(String(t.n), t.name + (t.set === false ? ' (TCP not set)' : '')))), false, 'num');
+    if ((m = /^\s*FRAME\s+(\w*)$/i.exec(left))) return pick(m[1], [it('BASE', 'robot base'), it('TOOL', 'tool point')].concat(c.frames.filter(f => /^UF\d$/.test(f.ref)).map(f => it(f.ref, f.name))));
+    if ((m = /^\s*HAND\s+(\w*)$/i.exec(left))) return pick(m[1], [it('CLOSE', 'holds the part'), it('OPEN', 'lets the part go')]);
+    if ((m = /^\s*TIMER\s+(T?=?)$/i.exec(left))) return pick(m[1], [it('T=0.50', 'time [s]')], false, 'time');
+    const vars = free => { const V = LN.scan(c).vars.slice().sort(), n = V.length < 100 && free ? firstVar(V) : null; return V.map(x => it(x, 'counter')).concat(n ? [it(n, 'new counter')] : []); };
+    if ((m = /^\s*(SET|INC|DEC)\s+(\w*)$/i.exec(left))) return pick(m[2], vars(true));
+    if ((m = /^\s*JUMP\s+(\*?)(\w*)$/i.exec(left))) return pick(m[2], LN.scan(c).labels.map(x => it('*' + x, 'label', (m[1] ? '' : '*') + x, { key: x })), false, 'label');
+    if ((m = /^\s*JUMP\s+\*\w+\s+(I?F?)$/i.exec(left))) return pick(m[1], [it('IF', 'only when the condition is true', 'IF ', { more: true })], true, 'cond');
+    if ((m = /^\s*JUMP\s+\*\w+\s+IF\s+(\w*)$/i.exec(left))) return Object.assign(pick(m[1], vars(true), false, 'val'), { tight: true });
+    if ((m = /^\s*JUMP\s+\*\w+\s+IF\s+B\d{3}\s*(?:<>|<=|>=|=|<|>)\s*(B\w*)$/i.exec(left))) return pick(m[1], vars(), false, 'val');
+    return null;
   }
-  // how: 'type' while typing, 'force' on Ctrl+Space, 'soft' for a snippet placeholder (Tab goes on instead of accepting)
+  const firstVar = V => { for (let i = 1; i < 100; i++) { const v = 'B' + String(i).padStart(3, '0'); if (!V.includes(v)) return v; } return null; };
+  function speedItem(d, op, c) {
+    const j = op === 'MOVJ', t = `${j ? 'VJ' : 'V'}=${LN.scan(c).speed[op] || ui.speed[op]}`;
+    return { label: t, det: j ? 'speed [%]' : 'speed [mm/s]', text: t };
+  }
+  // one row for an entry of the line library
+  function entryItem(e, c) {
+    const parts = LN.fill(e, c), t = LN.textOf(parts), many = t.includes('\n');
+    return { label: many ? e.title : t, det: many ? 'several lines' : e.title, parts, whole: many ? '' : t };
+  }
+  // where the chosen argument goes: { to, text, at }; an existing argument is replaced with its name, = and number.
+  // Another axis name keeps the number when the unit is the same; in front of V= it becomes a new argument.
+  function fit(d, p, it) {
+    const cut = { to: p.to, text: it.text, at: it.text.length };
+    if (!p.tok) return cut;
+    const end = lineEnd(d, p.li), full = d.src.slice(p.from, end), lead = p.part ? 0 : /^\s*/.exec(full)[0].length, x = (p.tok.exec(full.slice(lead)) || [''])[0];
+    cut.to = x ? Math.max(p.at, p.from + lead + x.length) : p.at;
+    if (it.line) cut.to = end;
+    if (it.axis) {
+      const m = /^([A-Z]*)(?:\s*=\s*(.*))?$/i.exec(x);
+      if (m && m[1].toUpperCase() === 'V' && !p.part) cut.to = p.at; else if (m && m[2] && /^R/i.test(m[1]) === /^R/.test(it.text)) { cut.text += m[2]; cut.at = cut.text.length; }
+    }
+    if (!p.tight && cut.to < end && /\S/.test(d.src[cut.to]) && !/\s$/.test(cut.text)) cut.text += ' ';
+    return cut;
+  }
+  // how: 'type' while typing, 'force' on Ctrl+Space, 'soft' for a snippet placeholder (Tab goes on instead of accepting),
+  // 'blank' on a new empty line. An entry is chosen at once only when it begins with the typed text, else i = -1 and Enter stays
+  // a new line. Nothing opens by itself in front of existing text.
   function suggest(how) {
     const d = cur();
     if (!d || !canEdit(d) || ui.comp) { closePop(); return; }
-    const a = ta.selectionStart, b = ta.selectionEnd, soft = how === 'soft';
-    if (a !== b && !soft) { closePop(); return; }
-    const li = lineAt(d, a), left = d.src.slice(d.starts[li], a), rest = d.src.slice(b, lineEnd(d, lineAt(d, b))), tail = /^\w*/.exec(rest)[0];
-    let m, items = [], part = '';
-    if ((m = /^\s*([A-Za-z]*)$/.exec(left)) && (m[1] || how === 'force') && !rest.trim()) {
-      part = m[1].toUpperCase();
-      items = instructions(d).filter(x => x.label.startsWith(part));
-    } else if ((m = /^\s*JUMP\s+\*?(\w*)$/i.exec(left))) {
-      part = m[1].toUpperCase();
-      const star = /\*\w*$/.test(left) ? '' : '*';
-      items = labels(d).filter(x => x.startsWith(part)).map(x => ({ label: '*' + x, det: 'label', text: star + x, plain: x }));
-    } else if ((m = /^\s*MOV[JLC]\s+(P?\d*)$/i.exec(left))) {
-      part = m[1].toUpperCase();
-      items = Object.keys(d.pos).sort().filter(x => (/^\d/.test(part) ? x.slice(1).includes(part) : x.startsWith(part))).slice(0, 200)
-        .map(x => ({ label: x, det: xyzText(d, x), text: x, plain: x }));
+    const a = ta.selectionStart, b = ta.selectionEnd, soft = how === 'soft', li = lineAt(d, a);
+    if ((a !== b && !soft) || (how === 'type' && !ui.auto && !ui.pop) || (ui.hush && !soft && how !== 'force')) { closePop(); return; }
+    if (how === 'force') ui.hush = null;
+    const left = d.src.slice(d.starts[li], a), rest = d.src.slice(b, lineEnd(d, lineAt(d, b))), typed = left.trimStart(), c = lineCtx(d, li);
+    const stop = d.snip && d.snip.stops[d.snip.i], force = how === 'force' || !!(ui.pop && ui.pop.force);
+    if (!stop && !force && rest.trim()) { closePop(); return; }
+    let items = [], part = '', opt = false, to = b, wide = false, label = false;
+    const r = argItems(d, left, c, stop ? '' : rest);
+    if (r) { items = r.items; part = r.part; opt = r.opt && !part && how !== 'force'; }
+    else if (/^\s*MSG\s/i.test(left)) { closePop(); return; } // free text
+    else if (!rest.trim() && /^(?:\*\w*|[A-Za-z][A-Za-z ]*)?$/.test(typed)) {
+      const T = typed.toUpperCase(), P = predict(c).filter(x => x.text.toUpperCase().startsWith(T));
+      part = typed; to = b + rest.length; label = T[0] === '*';
+      const word = /^([A-Z]+)\s/.exec(T), args = word && LN.OPS.includes(word[1]); // behind an instruction only lines that go on like this
+      items = P.map(x => ({ label: x.text, det: x.why, text: x.text, whole: x.text }));
+      let L = LN.LIST.map(e => [LN.rank(e, T), e]);
+      if (!T) { const com = L.filter(x => x[1].common); L = how === 'force' ? com.concat(L.filter(x => !x[1].common)) : com; opt = how !== 'force'; }
+      else L = L.filter(x => x[0] >= 0 && x[0] <= (args ? 0 : T.length > 2 ? 2 : 1)).sort((x, y) => x[0] - y[0]);
+      L.forEach(x => { const e = entryItem(x[1], c); if (!items.some(y => y.whole && y.whole === e.whole)) items.push(e); });
+      wide = true;
     }
-    if (!items.length || (how === 'type' && items.length === 1 && (items[0].plain || items[0].label) === part)) { closePop(); return; }
-    const keep = soft ? items.findIndex(x => x.plain === d.src.slice(a, b)) : 0;
-    ui.pop = { items, i: Math.max(0, keep), from: a - part.length, to: soft ? b : b + tail.length, at: a, soft, li };
+    if (soft) part = '';
+    const full = part.trim().toUpperCase(), exact = !!full && items.some(x => (x.key || x.whole || x.label).toUpperCase() === full);
+    if (!items.length || (exact && items.length === 1 && how !== 'force')) { closePop(); return; }
+    const keep = soft ? items.findIndex(x => (x.key || x.label) === d.src.slice(a, b)) : 0;
+    if (stop && a - part.length < stop[0]) { closePop(); return; }
+    if (stop) to = Math.max(b, stop[1]);
+    const P = ui.pop = { items, i: -1, from: a - part.length, to, at: a, soft, li, part, force, chosen: false, tok: r && !stop ? r.tok : null, tight: !!(r && r.tight) };
+    const f = items[0], old = d.src.slice(P.from, f.parts ? to : fit(d, P, f).to).trim().toUpperCase();
+    if (soft) P.i = Math.max(0, keep); else if (!opt && !exact && !label && (f.parts ? f.whole : f.key && !old.startsWith('*') ? f.key : f.text).toUpperCase().startsWith(old)) P.i = 0;
     const p = $e('pop');
     p.innerHTML = items.map((x, i) => `<div class="ed-pi" data-i="${i}" role="option"><b>${esc(x.label)}</b><span>${esc(x.det)}</span></div>`).join('');
-    p.hidden = false; paintPop(); placePop();
+    p.classList.toggle('ed-wide', wide);
+    p.hidden = false; p.scrollTop = 0; paintPop(); placePop();
   }
   function paintPop() {
-    App.$$('.ed-pi', $e('pop')).forEach((n, i) => { const on = i === ui.pop.i; n.classList.toggle('on', on); if (on) n.scrollIntoView({ block: 'nearest' }); });
+    App.$$('.ed-pi', $e('pop')).forEach((n, i) => { const on = i === ui.pop.i; n.classList.toggle('on', on); n.setAttribute('aria-selected', String(on)); if (on) n.scrollIntoView({ block: 'nearest' }); });
   }
   function placePop() {
     const d = cur(), p = ui.pop, el = $e('pop');
@@ -597,29 +723,86 @@
     el.style.left = Math.max(4, Math.min(x, R.width - el.offsetWidth - 6)) + 'px'; el.style.top = y + 'px';
   }
   function closePop() { if (ui.pop) { ui.pop = null; $e('pop').hidden = true; } }
+  // the permanent list on an empty line; moving through the text with the arrow keys doesn't open it
+  function atBlank() {
+    const d = cur();
+    if (!ui.auto || !d || ui.pop || !canEdit(d) || ta.selectionStart !== ta.selectionEnd) return;
+    if (!d.lines[lineAt(d, ta.selectionStart)].trim()) { suggest('blank'); ghost(); }
+  }
+  // predicted rest of the line, only when there is one sensible answer
+  function ghost() {
+    const d = cur(), a = ta.selectionStart; let full = '';
+    ui.ghost = null;
+    if (ui.auto && d && !d.snip && !ui.comp && !ui.hush && canEdit(d) && a === ta.selectionEnd) {
+      const li = lineAt(d, a), left = d.src.slice(d.starts[li], a), T = left.trimStart(), U = T.toUpperCase();
+      if (a === lineEnd(d, li) && !COMMENT.test(T) && !/^MSG/.test(U)) {
+        const c = lineCtx(d, li), P = predict(c).filter(x => x.text.toUpperCase().startsWith(U) && x.text.length > T.length), r = T ? argItems(d, left, c) : null;
+        const mv = /^(MOV[JLC])\s/.exec(U);
+        if (!T) full = P.length && P[0].sure ? P[0].text : '';
+        else if (r) {
+          const cut = T.slice(0, T.length - r.part.length), done = x => cut + x.text + (mv && /^P\d{3}$/.test(x.label) ? ' ' + speedItem(d, mv[1], c).text : '');
+          const same = r.items.find(x => (x.key || x.label).toUpperCase() === r.part.toUpperCase());
+          full = r.opt ? '' : same ? (mv ? done(same) : '') : r.items.length === 1 ? done(r.items[0]) : P.length && !/^CALL/.test(U) ? P[0].text : '';
+          if (!full.toUpperCase().startsWith(U)) full = '';
+        } else if (/^(\*\w*|[A-Z]+ ?)$/.test(U)) {
+          const W = LN.LIST.filter(e => e.op !== 'BLOCK' && e.op !== 'MSG' && e.op !== 'COMMENT' && e.op !== 'LABEL' && !(e.op === 'CALL' && !c.progs.length)).map(e => LN.textOf(LN.fill(e, c))).filter(t => !t.includes('\n') && t.toUpperCase().startsWith(U));
+          const words = new Set(P.map(x => x.text).concat(W).map(t => t.split(' ')[0]));
+          if (words.size === 1) full = P.length ? P[0].text : W.every(t => t.startsWith(W[0])) ? W[0] : '';
+        }
+        if (full.length > T.length) ui.ghost = { li, at: a, from: a - T.length, full, rest: full.slice(T.length) };
+      }
+    }
+    paint();
+  }
+  function acceptGhost() {
+    const d = cur(), g = ui.ghost, at = g.from + g.full.length;
+    ui.ghost = null; closePop();
+    change(d, d.src.slice(0, g.from) + g.full + d.src.slice(g.at), { sel: [at, at], hint: g.from });
+    reveal(d, g.li);
+  }
+  function setAuto(on) {
+    ui.auto = on; ls.set('ed.suggest', on); ui.hush = null;
+    if (!on) { closePop(); ui.ghost = null; paint(); } else if (document.activeElement === ta) atBlank();
+    paintOptions();
+  }
+  function paintOptions() {
+    const b = $e('sSug');
+    b.classList.toggle('on', ui.auto); b.setAttribute('aria-pressed', String(ui.auto));
+    setHtml(b, `${IC.hint}<span>Suggestions ${ui.auto ? 'on' : 'off'}</span>`);
+    setTitle(b, `Suggest lines while typing: ${ui.auto ? 'on' : 'off'}. Ctrl+Space shows suggestions at any time.`);
+  }
+  // text of placeholders from js/lines.js at the offset `at`: stops [from, to, kind, id] and their repeated places [from, to, id]
+  function layParts(parts, at) {
+    let t = ''; const stops = [], mirrors = [];
+    parts.forEach(x => {
+      if (typeof x === 'string') { t += x; return; }
+      const a = at + t.length, b = a + x.p.length; t += x.p;
+      if (x.k === 'same') mirrors.push([a, b, x.id]); else stops.push([a, b, x.k, x.id]);
+    });
+    return { t, stops, mirrors };
+  }
   function accept(i) {
     const d = cur(), p = ui.pop, it = p && p.items[i];
-    closePop();
+    closePop(); ui.ghost = null;
     if (!it || !d || !canEdit(d)) return;
     const head = d.src.slice(0, p.from), tail = d.src.slice(p.to);
     if (!it.parts) {
-      const at = p.from + it.text.length;
-      change(d, head + it.text + tail, { sel: [at, at], hint: p.from });
-      if (d.snip) nextStop(1); else { setSel(d, at, at); reveal(d, lineAt(d, at)); paint(); caretInfo(); }
+      const x = fit(d, p, it), at = p.from + x.at;
+      change(d, head + x.text + d.src.slice(x.to), { sel: [at, at], hint: p.from });
+      if (d.snip) nextStop(1); else { setSel(d, at, at); reveal(d, lineAt(d, at)); if (it.more) suggest(ui.auto ? 'type' : 'force'); ghost(); paint(); caretInfo(); }
       return;
     }
-    let t = ''; const stops = [];
-    it.parts.forEach(x => { if (typeof x === 'string') t += x; else { stops.push([p.from + t.length, p.from + t.length + x.p.length]); t += x.p; } });
+    const { t, stops, mirrors } = layParts(it.parts, p.from);
     const end = p.from + t.length;
     d.snip = null;
-    change(d, head + t + tail, { sel: stops[0] || [end, end] });
+    change(d, head + t + tail, { sel: stops.length ? stops[0].slice(0, 2) : [end, end] });
     setSel(d, end, end); reveal(d, lineAt(d, end));
-    if (stops.length) { d.snip = { stops, i: 0 }; atStop(d); } else { paint(); caretInfo(); }
+    if (stops.length) { d.snip = { stops, mirrors, i: 0 }; atStop(d); } else { paint(); caretInfo(); }
   }
   function atStop(d) {
-    const c = d.snip.stops[d.snip.i], left = d.src.slice(d.starts[lineAt(d, c[0])], c[0]);
+    const c = d.snip.stops[d.snip.i];
     setSel(d, c[0], c[1]); reveal(d, lineAt(d, c[0])); paint(); caretInfo();
-    if (/^\s*(JUMP\s+\*|MOV[JLC]\s+)$/i.test(left)) suggest('soft'); else closePop();
+    if (['pos', 'label', 'prog', 'tool', 'frame', 'var'].includes(c[2])) suggest('soft'); else closePop();
   }
   function nextStop(dir) {
     const d = cur(), s = d.snip, i = s.i + dir;
@@ -730,6 +913,7 @@
   }
 
   // ==================== robots and positions ====================
+  // X Y Z belong to the active tool: in the simulator window the robot model has it, a separate window asks for its offset
   const rbCache = new Map(); let xyzCache = new WeakMap();
   async function loadDefs() {
     const L = await App.Store.listRobots();
@@ -750,10 +934,10 @@
   function tcp(id, q) {
     const rb = robotModel(id);
     if (!rb || rb.n !== q.length) return null;
-    const c = xyzCache.get(q);
-    if (c && c.rb === rb) return c.p;
-    const p = App.Kin.tcp(rb, q.map(x => x * App.D)).p.map(x => x * 1000);
-    xyzCache.set(q, { rb, p });
+    const c = xyzCache.get(q), off = ui.standalone && ui.model.id === id ? ui.model.off : null;
+    if (c && c.rb === rb && c.off === off) return c.p;
+    const k = App.Kin.tcp(rb, q.map(x => x * App.D)), p = (off ? App.V.add(k.p, App.M.mv(k.R, off)) : k.p).map(x => x * 1000);
+    xyzCache.set(q, { rb, off, p });
     return p;
   }
   function xyzText(d, name) { const p = tcp(d.robotId, d.pos[name]); return p ? p.map(x => x.toFixed(0)).join(', ') + ' mm' : ''; }
@@ -766,16 +950,31 @@
     ui.defs.forEach(x => { if (!L.some(r => r.id === x.id)) L.push({ id: x.id, name: x.name || x.id }); });
     return L;
   }
-  // a separate window does not know changed link lengths: compare the tool point with the simulator
-  async function checkModel() {
-    const s = st(), d = cur();
-    if (!ui.standalone || !s.online || !d || d.robotId !== s.robotId || ui.side !== 'positions' || ui.model.key === s.robotId) return;
-    ui.model = { key: s.robotId, bad: false };
-    const r = await call('pose');
-    if (!r.ok || !Array.isArray(r.xyz) || !Array.isArray(r.q)) { ui.model.key = ''; return; }
-    const p = tcp(s.robotId, r.q);
-    ui.model.bad = !!p && Math.hypot(p[0] - r.xyz[0], p[1] - r.xyz[1], p[2] - r.xyz[2]) > 5;
+  const PROBE = [10, -20, 30, 40, 50, 60];               // any position far from a singularity
+  // a separate window does not know changed link lengths and the tool: both are measured with one position of the simulator
+  async function checkModel(force) {
+    const s = st(), d = cur(), key = JSON.stringify([s.robotId, s.tool || 0, s.tools || 0]);
+    if (!s.online) { if (ui.model.off || ui.model.bad) { ui.model = { key: '', bad: false, id: null, off: null, tool: null }; renderPositions(); } return; }
+    if (!ui.standalone || !d || d.robotId !== s.robotId || (ui.side !== 'positions' && !force) || ui.model.key === key) return;
+    const m = ui.model = { key, bad: false, id: s.robotId, off: null, tool: ui.model.tool }, rb = robotModel(s.robotId);
+    if (!rb || rb.n !== 6) return;
+    const at = tool => call('xyz', { q: PROBE, frame: 'BASE', tool }), a = await at(0), b = s.tool ? await at(s.tool) : a;
+    if (ui.model !== m) return;
+    if (![a, b].every(r => r.ok && Array.isArray(r.p) && r.p.length === 3 && r.p.every(Number.isFinite))) { m.key = ''; return; }
+    const k = App.Kin.tcp(rb, PROBE.map(x => x * App.D)), g = k.p.map(x => x * 1000);
+    m.bad = Math.hypot(g[0] - a.p[0], g[1] - a.p[1], g[2] - a.p[2]) > 5;
+    if (s.tool) m.off = App.M.mv(App.M.T(k.R), b.p.map((x, i) => (x - a.p[i]) / 1000));
     renderPositions();
+  }
+  // which tool the shown X Y Z belong to
+  function toolNote(d) {
+    const s = st(), t = s.online && s.robotId === d.robotId && s.tool ? (s.tools || []).find(x => x.n === s.tool) : null;
+    return !t ? 'X, Y, Z of the flange (no tool).' : ui.standalone && !ui.model.off ? 'X, Y, Z of the flange.' : `X, Y, Z of the tool point of tool ${t.n} (${t.name}).`;
+  }
+  // name of the arm posture, for example "Front, elbow up"; '' when it is not known
+  function configName(robotId, q) {
+    const rb = robotModel(robotId);
+    try { return rb && App.Config && App.Config.name ? String(App.Config.name(rb, q.map(x => x * App.D)).text || '') : ''; } catch (e) { return ''; }
   }
   function renderPositions() {
     if (!ui.root || ui.side !== 'positions') return;
@@ -783,21 +982,21 @@
     if (!d) { setHtml(el, '<div class="ed-none">Open a program to see its positions.</div>'); return; }
     const names = Object.keys(d.pos).sort(), used = uses(d);
     if (!names.length) { setHtml(el, '<div class="ed-none">No positions yet. Move the robot, then use "Teach position".</div>'); return; }
-    const wGo = why('goto'), wT = why('touch'), wE = running(d.id) ? 'Stop the program to edit' : null;
+    const wGo = why('goto'), wT = why('touch'), wC = why('config'), cfg = n => configName(d.robotId, d.pos[n]), wE = running(d.id) ? 'Stop the program to edit' : null;
     const btn = (a, n, label, w) => `<button class="sm" data-act="${a}" data-p="${n}"${w ? ` disabled title="${esc(w)}"` : ''}>${label}</button>`;
     const rows = names.map(n => {
       const q = d.pos[n], p = tcp(d.robotId, q), on = ui.posOpen === n, u = used.get(n) || [];
       let h = `<tr class="ed-pr${on ? ' sel' : ''}" data-act="pos" data-p="${n}" tabindex="0"><td><b>${n}</b></td>${[0, 1, 2].map(i => `<td class="n">${p ? p[i].toFixed(1) : '–'}</td>`).join('')}</tr>`;
       if (on) {
-        h += `<tr class="ed-pd"><td colspan="4"><div class="ed-jo">${q.map((x, i) => `<span><i>J${i + 1}</i>${x.toFixed(2)}°</span>`).join('')}</div>`
+        h += `<tr class="ed-pd"><td colspan="4"><div class="ed-jo">${q.map((x, i) => `<span><i>J${i + 1}</i>${x.toFixed(2)}°</span>`).join('')}</div>${cfg(n) ? `<div class="ed-us">${esc(cfg(n))}</div>` : ''}`
           + `<div class="ed-us">${u.length ? `Used in ${u.length === 1 ? 'line' : 'lines'} ${u.slice(0, 40).map(l => `<a role="button" tabindex="0" data-act="line" data-line="${l}">${l + 1}</a>`).join(', ')}${u.length > 40 ? ' …' : ''}` : 'Not used in the program'}</div>`
-          + `<div class="ed-pb">${btn('goto', n, 'Go to', wGo)}${btn('touch', n, 'Touch up', wT)}${btn('posren', n, 'Rename', wE)}${btn('posdel', n, 'Delete', wE)}</div></td></tr>`;
+          + `<div class="ed-pb">${btn('goto', n, 'Go to', wGo)}${btn('touch', n, 'Touch up', wT)}${btn('config', n, 'Configuration…', wC)}${btn('posren', n, 'Rename', wE)}${btn('posdel', n, 'Delete', wE)}</div></td></tr>`;
       }
       return h;
     }).join('');
     const note = !robotModel(d.robotId) ? 'X, Y, Z are not shown: the robot model is not on this computer.'
       : ui.model.bad && st().robotId === d.robotId ? 'The link lengths were changed in the simulator. X, Y, Z here are for the original lengths.' : '';
-    setHtml(el, `${note ? `<div class="ed-note">${note}</div>` : ''}<table><thead><tr><th>Name</th><th class="n">X mm</th><th class="n">Y mm</th><th class="n">Z mm</th></tr></thead><tbody>${rows}</tbody></table>`);
+    setHtml(el, `${note ? `<div class="ed-note">${note}</div>` : `<div class="ed-none">${esc(toolNote(d))}</div>`}<table><thead><tr><th>Name</th><th class="n">X mm</th><th class="n">Y mm</th><th class="n">Z mm</th></tr></thead><tbody>${rows}</tbody></table>`);
   }
   function withPos(d, name, q) { const p = Object.assign({}, d.pos); if (q) p[name] = q; else delete p[name]; return p; }
 
@@ -815,7 +1014,7 @@
       case 'undo': case 'redo': return !d ? none : !canEdit(d) ? 'The program is read-only now' : d[id].length ? null : `Nothing to ${id}`;
       case 'run': case 'step': case 'runfrom': {
         const w = robot(); if (w) return w;
-        if (s.active && s.programId !== d.id) return 'Another program is running. Stop it first.';
+        if (s.active && !inUse(s, d.id)) return 'Another program is running. Stop it first.';
         if (s.active && id === 'runfrom') return 'Stop the program first';
         if (s.active && s.state === 'run' && s.simRunning) return 'The program is already running';
         return s.estop ? 'Release the E-STOP first' : null;
@@ -823,35 +1022,46 @@
       case 'hold': return !s.online ? NOT_CONNECTED : s.state === 'run' ? null : 'No program is running';
       case 'stop': return !s.online ? NOT_CONNECTED : s.active ? null : 'No program is running';
       case 'teach': case 'touch': case 'touchcur': return locked() || robot() || (s.replay ? 'Close the replay in the simulator first' : null);
+      case 'config': return robot() || (App.Config && App.Config.pick ? locked() : 'Configurations are not available');
       case 'goto': return robot() || (s.active ? 'A program is running. Stop it first.' : s.estop ? 'Release the E-STOP first' : null);
       case 'dup': case 'export': case 'check': case 'goline': case 'find': case 'replace': case 'close': return d ? null : none;
-      case 'ren': case 'del': case 'comment': return locked();
+      case 'ren': case 'del': case 'comment': case 'suggest': return locked();
+      case 'gocall': return d ? null : none;
       case 'nextprob': return !d ? none : d.errs.size ? null : 'There are no problems';
       default: return null;
     }
   }
+  const progName = id => { const d = ui.docs.get(id), r = d || ui.list.find(x => x.id === id); return r ? r.name : 'another program'; };
   function showErrors(d) {
     setProblems(true);
-    const e = d.syntax[0] || d.motion[0];
+    const e = d.syntax[0] || d.calls[0] || d.motion[0], o = d.others[0];
     if (e) { gotoLine(e.line); App.toast(`Line ${e.line + 1}: ${e.msg}`, 'error', 6000); }
+    else if (o) App.toast(`${progName(o.progId)}, line ${o.line + 1}: ${o.msg}`, 'error', 6000);
   }
-  async function run(id) {
+  // starts or continues the open program; answers { error, kind } or {}
+  async function start(id) {
     const d = cur(), w = why(id);
-    if (w) { App.toast(w, 'warn'); return; }
-    if (ui.busy) return;
+    if (w) return { error: w, kind: 'warn' };
+    if (ui.busy) return { error: 'The program is being started.', kind: 'info' };
     ui.busy = true;
     try {
-      const resume = st().active, line = lineAt(d, caretOff());
-      if (!resume) {
-        if (!(await save(d, true))) { App.toast(`${d.name} is not saved, so it was not started.`, 'error'); refuse(); return; }
+      const s = st(), line = lineAt(d, caretOff());
+      if (!s.active) {
+        if (!(await save(d, true))) { refuse(); return { error: `${d.name} is not saved, so it was not started.`, kind: 'error' }; }
+        await flush(); await refreshList();              // called programs run as they are in the library
         syntax(d);
         if (d === cur()) { paint(); renderProblems(); }
-        if (d.syntax.length) { if (d === cur()) showErrors(d); return; }
+        const e = d.syntax[0] || d.calls[0];
+        if (e) { if (d === cur()) showErrors(d); return { error: `Line ${e.line + 1}: ${e.msg}`, kind: d === cur() ? '' : 'error' }; }
       }
-      ui.userScroll = 0;
-      const r = await call('run', { id: d.id, step: id === 'step', line: id === 'runfrom' ? line : null });
-      if (!r.ok) App.toast(r.error, 'error', 6000);
+      ui.userScroll = 0; ui.follow1 = null;
+      const r = await call('run', { id: s.active ? s.programId : d.id, step: id === 'step', line: id === 'runfrom' ? line : null });
+      return r.ok ? {} : { error: r.error, kind: 'error' };
     } finally { ui.busy = false; tick(); }
+  }
+  async function run(id) {
+    const r = await start(id);
+    if (r.error && r.kind) App.toast(r.error, r.kind, r.kind === 'error' ? 6000 : 4000);
   }
   async function simple(cmd) {
     const w = why(cmd);
@@ -863,35 +1073,54 @@
   async function check() {
     const d = cur();
     if (!d) return;
-    d.motion = []; syntax(d); paint(); renderProblems(); caretInfo();
-    if (d.syntax.length) { showErrors(d); return; }
-    const s = st(), w = !s.online ? 'Open a simulation to check the motions too.' : s.robotId !== d.robotId ? 'The motions were not checked: the simulator has another robot.' : null;
-    if (w) { App.toast('The text has no errors. ' + w, 'info', 6000); return; }
-    const src = d.src, pos = d.pos, r = await call('check', { src, pos });
-    if (!r.ok) { App.toast(r.error, 'error', 6000); return; }
-    if (d.closed) return;
-    if (d.src !== src || d.pos !== pos) { App.toast('The program was changed during the check. Check it again.', 'info'); return; }
-    d.motion = (r.problems || []).map(p => ({ line: p.line, msg: p.msg, motion: true }));
-    mapErrors(d);
+    d.motion = []; d.others = []; await refreshList(); syntax(d);
     if (d !== cur()) return;
     paint(); renderProblems(); caretInfo();
-    if (d.motion.length) showErrors(d); else App.toast('No problems found. All positions can be reached without collision.', 'ok');
+    if (d.syntax.length || d.calls.length) { showErrors(d); return; }
+    const s = st(), w = !s.online ? 'Open a simulation to check the motions too.' : s.robotId !== d.robotId ? 'The motions were not checked: the simulator has another robot.' : null;
+    if (w) { App.toast('The text has no errors. ' + w, 'info', 6000); return; }
+    const e = await hostCheck(d);
+    if (e) { App.toast(e.error, e.kind, 6000); return; }
+    if (d !== cur()) return;
+    if (d.motion.length || d.others.length) showErrors(d); else App.toast('No problems found. All positions can be reached without collision.', 'ok');
+  }
+
+  // dry run in the simulator, called programs included; the problems go to the program they belong to. Answers null or { error, kind }
+  async function hostCheck(d) {
+    await flush();
+    const src = d.src, pos = d.pos, r = await call('check', { id: d.id, src, pos });
+    if (!r.ok) return { error: r.error, kind: 'error' };
+    if (d.closed) return { error: 'The program was closed.', kind: 'info' };
+    if (d.src !== src || d.pos !== pos) return { error: 'The program was changed during the check. Check it again.', kind: 'info' };
+    const L = (Array.isArray(r.problems) ? r.problems : []).filter(p => p && Number.isFinite(p.line)).map(p => ({ line: p.line, msg: String(p.msg), motion: true, progId: p.progId || d.id }));
+    d.motion = L.filter(p => p.progId === d.id); d.others = L.filter(p => p.progId !== d.id);
+    mapErrors(d);
+    ui.docs.forEach(x => { const o = d.others.filter(p => p.progId === x.id); if (o.length) { x.motion = o; mapErrors(x); } });
+    if (cur()) { paint(); renderProblems(); caretInfo(); }
+    return null;
   }
 
   // ---------- teaching ----------
-  function insertLine(d, text, pos) {
-    let li = lineAt(d, caretOff()), del = 0;
-    const t = d.lines[li].trim();
+  // place for a new line at the cursor: { li, del }
+  function insertAt(d) {
+    const li = lineAt(d, caretOff());
     let e = d.lines.length - 1; while (e >= 0 && !d.lines[e].trim()) e--;
-    const last = e >= 0 && /^END$/i.test(d.lines[e].trim()) ? e : -1;
-    if (last >= 0 && li >= last) li = last;             // on or below the final END: insert before it
-    else if (!t) del = 1; else li++;
-    const L = d.lines.slice(); L.splice(li, del, text);
-    let at = text.length; for (let i = 0; i < li; i++) at += L[i].length + 1;
-    d.snip = null; closePop();
-    change(d, L.join('\n'), { sel: [at, at], pos });
-    reveal(d, li);
+    if (e >= 0 && /^END$/i.test(d.lines[e].trim()) && li >= e) return { li: e, del: 0 }; // on or below the final END: insert before it
+    return d.lines[li].trim() ? { li: li + 1, del: 0 } : { li, del: 1 };
   }
+  // parts: text and placeholders as in js/lines.js; the placeholders become tab stops
+  function insertParts(d, parts, pos) {
+    const { li, del } = insertAt(d), L = d.lines.slice(); let at = 0;
+    for (let i = 0; i < li; i++) at += L[i].length + 1;
+    const { t, stops, mirrors } = layParts(parts, at);
+    L.splice(li, del, t);
+    const end = at + t.length;
+    d.snip = null; closePop();
+    change(d, L.join('\n'), { sel: stops.length ? stops[0].slice(0, 2) : [end, end], pos });
+    reveal(d, lineAt(d, end));
+    if (stops.length) { d.snip = { stops, mirrors, i: 0 }; atStop(d); }
+  }
+  const insertLine = (d, text, pos) => insertParts(d, [text], pos);
   async function getPose() {
     const r = await call('pose');
     if (!r.ok || !Array.isArray(r.q) || r.q.length !== 6 || !r.q.every(Number.isFinite)) { App.toast(r.error || 'The simulator gave no position.', 'error', 6000); return null; }
@@ -913,11 +1142,30 @@
     insertLine(d, kind === 'MOVJ' ? `MOVJ ${n} VJ=${v.toFixed(2)}` : `${kind} ${n} V=${v.toFixed(1)}`, withPos(d, n, q));
     App.toast(`${n} taught.`, 'ok', 2000);
   }
+  // other joint angles for the same tool point, chosen from the arm postures that the simulator finds
+  async function pickConfig(n) {
+    const d = cur(), w = why('config');
+    if (!d || !d.pos[n]) return;
+    if (w) { App.toast(w, 'warn'); return; }
+    if (!(await mayEdit(d.id)) || d !== cur()) return;
+    const q = d.pos[n], r = await call('configs', { q: q.slice(), tool: st().tool || 0 });
+    if (!r.ok) { App.toast(r.error, 'error', 6000); return; }
+    const L = Array.isArray(r.list) ? r.list : [], ok = x => Array.isArray(x) && x.length === q.length && x.every(y => typeof y === 'number' && Number.isFinite(y));
+    if (!L.some(x => x && !x.current && ok(x.q))) { App.toast(`${n} can be reached with this arm configuration only.`, 'info'); return; }
+    const c = await App.Config.pick(L, `Configuration of ${n}`);
+    if (c == null || d.closed) return;
+    if (!ok(c)) { App.toast('The configuration is not valid.', 'error'); return; }
+    if (!(await mayEdit(d.id)) || d !== cur()) return;
+    if (d.pos[n] !== q) { App.toast('The position was changed in the meantime.', 'warn'); return; }
+    if (c.every((x, i) => Math.abs(x - q[i]) < 0.001)) return;
+    change(d, d.src, { sel: d.sel.slice(), pos: withPos(d, n, c.slice()) });
+    App.toast(`${n} has another arm configuration now. Check the program again.`, 'ok');
+  }
   async function touchUp(n) {
     const d = cur(), w = why('touch');
     if (w) { App.toast(w, 'warn'); return; }
     if (!n) {
-      const t = d.lines[lineAt(d, caretOff())], m = COMMENT.test(t) ? null : /\bP\d{3}\b/i.exec(t);
+      const t = d.lines[lineAt(d, caretOff())], m = NOPOS.test(t) ? null : /\bP\d{3}\b/i.exec(t);
       if (!m) { App.toast('Put the cursor on a line that uses a position.', 'warn'); return; }
       n = m[0].toUpperCase();
     }
@@ -952,7 +1200,7 @@
     if (!canEdit(d) || !d.pos[n] || d.pos[to]) { App.toast('The position could not be renamed. Please try again.', 'warn'); return; }
     const re = new RegExp(`\\b${n}\\b`, 'gi'), p = withPos(d, n, null); p[to] = d.pos[n];
     if (ui.posOpen === n) ui.posOpen = to;
-    change(d, d.lines.map(t => (COMMENT.test(t) ? t : t.replace(re, to))).join('\n'), { pos: p, sel: d.sel.slice() });
+    change(d, d.lines.map(t => (NOPOS.test(t) ? t : t.replace(re, to))).join('\n'), { pos: p, sel: d.sel.slice() });
   }
   async function deletePos(n) {
     const d = cur();
@@ -981,6 +1229,7 @@
     } }]);
     return ok ? out : null;
   }
+  const blankSrc = (name, robot) => `' ${name}\n' Robot: ${robot}\nNOP\nEND\n`;
   async function newProgram() {
     if (!(await mayEdit())) return;
     const s = st(), online = s.online && s.robotId, now = robotNow(), L = online ? null : robots();
@@ -989,7 +1238,7 @@
     if (!a) return;
     const name = online ? s.robotName || s.robotId : (L.find(r => r.id === a.robotId) || { name: a.robotId }).name;
     const clean = String(name).replace(/[\r\n]+/g, ' ');
-    const r = App.Programs.create({ name: a.name, robotId: a.robotId, robotName: clean, src: `' ${a.name}\n' Robot: ${clean}\nNOP\nEND\n`, pos: {} });
+    const r = App.Programs.create({ name: a.name, robotId: a.robotId, robotName: clean, src: blankSrc(a.name, clean), pos: {} });
     await App.Programs.put(r);
     if (await open(r.id)) gotoLine(2);
   }
@@ -1020,6 +1269,47 @@
     const d = ui.docs.get(id);
     const go = async () => { const now = await App.Programs.get(id); if (now) await App.Programs.put(Object.assign(now, { name: a.name })); };
     if (d) { const p = d.chain.then(go); d.chain = p.then(() => true, () => false); await p; } else await go();
+    await renameCalls(r, a.name);
+  }
+  const callRe = name => new RegExp(`^(\\s*CALL\\s+)${callKey(name).split(' ').map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')}(\\s*)$`, 'i');
+  // offers to change the CALL lines of other programs after a new name
+  async function renameCalls(r, name) {
+    await flush();
+    const re = callRe(r.name), L = (await App.Programs.callers(r.name, r.robotId)).filter(x => x.id !== r.id);
+    if (!L.length) return;
+    const ok = await App.Auth.confirm('Change the calls too', `<p>${L.length === 1 ? 'This program calls' : `${L.length} programs call`} <b>${esc(r.name)}</b>: ${L.slice(0, 8).map(x => esc(x.name)).join(', ')}${L.length > 8 ? ' …' : ''}.</p><p>Change ${L.length === 1 ? 'its CALL lines' : 'their CALL lines'} to <b>${esc(name)}</b>?</p>`, 'Change');
+    if (!ok) return;
+    let n = 0;
+    for (const x of L) {
+      if (running(x.id)) { App.toast(`${x.name} is running and was not changed.`, 'warn', 6000); continue; }
+      const swap = t => t.split('\n').map(y => y.replace(re, (m, a, b) => a + name + b)).join('\n'), d = ui.docs.get(x.id);
+      try {
+        if (d) { const t = swap(d.src); change(d, t, { sel: d.sel.map(y => Math.min(y, t.length)) }); if (!(await save(d))) throw new Error('not saved'); }
+        else { const now = await App.Programs.get(x.id); if (now) { now.src = swap(now.src); await App.Programs.put(now); } }
+        n++;
+      } catch (e) { App.toast(`${x.name}: ${(e && e.message) || e}`, 'error', 6000); }
+    }
+    if (n) App.toast(`CALL changed in ${plural(n, 'program')}.`, 'ok');
+  }
+  // ---------- called programs ----------
+  function goCall() {
+    const d = cur();
+    if (!d) return null;
+    const t = d.lines[lineAt(d, caretOff())], m = /^\s*CALL\s+(.+?)\s*$/i.exec(t);
+    if (!m) { App.toast('Put the cursor on a CALL line.', 'info'); return null; }
+    const r = called(d, m[1]);
+    if (r) return open(r.id);
+    setProblems(true); App.toast(`Program "${m[1]}" does not exist for this robot.`, 'warn');
+    return null;
+  }
+  async function createCalled(name) {
+    const d = cur(), e = App.Programs.nameError(name);
+    if (!d) return;
+    if (e) { App.toast(e, 'error', 6000); return; }
+    if (!(await mayEdit())) return;
+    const r = called(d, name) || await App.Programs.put(App.Programs.create({ name, robotId: d.robotId, robotName: d.robotName, src: blankSrc(name, d.robotName), pos: {} }));
+    await refreshList();
+    if (await open(r.id)) gotoLine(2);
   }
   async function remove(id) {
     const r = ui.list.find(x => x.id === id), d = ui.docs.get(id), name = d ? d.name : r ? r.name : '';
@@ -1050,8 +1340,9 @@
   }
 
   async function refreshList() {
-    try { ui.list = await App.Programs.list(); ui.listErr = ''; } catch (e) { ui.listErr = String((e && e.message) || e); }
+    try { ui.list = await App.Programs.list(); ui.listErr = ''; ui.listOk = true; } catch (e) { ui.listErr = String((e && e.message) || e); }
     if (!ui.triedDefs && ui.isReady && ui.list.some(r => !isLib(r.robotId) && !ui.defs.has(r.robotId))) { ui.triedDefs = true; loadDefs().catch(e => console.error(e)); }
+    ui.docs.forEach(d => { if (checkCalls(d)) { mapErrors(d); if (d === cur()) { paint(); renderProblems(); caretInfo(); } } });
     renderExplorer(); renderEmpty();
   }
   function renderExplorer() {
@@ -1133,23 +1424,52 @@
   }
 
   // ==================== parts of the window ====================
+  const sideW = v => (v === 'assistant' ? App.clamp(ui.asstW, 260, Math.max(260, (ui.root.clientWidth || 900) - (ui.narrow ? 64 : 300))) : ui.sideW);
   function setSide(v) {
     ui.side = v;
     $e('side').hidden = !v; $e('split').hidden = !v || ui.narrow;
-    $e('side').style.width = ui.sideW + 'px';
-    ['explorer', 'search', 'positions'].forEach(k => { $e('p-' + k).hidden = k !== v; });
+    $e('side').style.width = sideW(v) + 'px';
+    SIDES.forEach(k => { $e('p-' + k).hidden = k !== v; });
     App.$$('.ed-act button', ui.root).forEach(b => { b.classList.toggle('on', b.dataset.v === v); b.setAttribute('aria-pressed', String(b.dataset.v === v)); });
-    if (!ui.narrow) ls.set('ed.side', { v, w: ui.sideW });
-    if (v === 'explorer') renderExplorer(); else if (v === 'positions') { renderPositions(); checkModel(); } else if (v === 'search') search();
+    if (!ui.narrow) ls.set('ed.side', { v, w: ui.sideW, a: ui.asstW });
+    if (v === 'explorer') renderExplorer(); else if (v === 'positions') { renderPositions(); checkModel(); } else if (v === 'search') search(); else if (v === 'lines') renderLines(); else if (v === 'assistant') openAssistant();
   }
+  // ---------- line library ----------
+  function renderLines() {
+    if (ui.side !== 'lines') return;
+    const q = $e('lq').value.trim(), L = LN.LIST.map(e => [LN.rank(e, q), e]).filter(x => x[0] >= 0);
+    const row = e => {
+      const on = ui.lineOpen === e.id;
+      return `<div class="ed-li${on ? ' on' : ''}"><button class="ed-lh" data-act="lent" data-id="${e.id}" aria-expanded="${on}" title="${esc(e.text)}"><b>${esc(e.title)}</b>${e.op === 'BLOCK' ? '' : `<code>${esc(e.syntax)}</code>`}</button>`
+        + (on ? `<div class="ed-ld2"><p>${esc(e.text)}</p>${e.limits ? `<p class="ed-lim">${esc(e.limits)}</p>` : ''}<pre>${e.example.split('\n').map(hl).join('\n')}</pre><button class="sm" data-act="lins" data-id="${e.id}" title="Insert at the cursor (double-click on the line does the same)">Insert</button></div>` : '') + '</div>';
+    };
+    const h = q ? L.sort((a, b) => a[0] - b[0]).map(x => row(x[1])).join('') : LN.GROUPS.map(g => {
+      const open = !ui.lineShut.has(g);
+      return `<button class="ed-gh" data-act="lgrp" data-id="${esc(g)}" aria-expanded="${open}">${open ? IC.down : IC.right}<b>${esc(g)}</b></button>${open ? L.filter(x => x[1].group === g).map(x => row(x[1])).join('') : ''}`;
+    }).join('');
+    const el = $e('linl'), a = document.activeElement, id = a && el.contains(a) ? a.dataset.id : null;
+    setHtml(el, h || '<div class="ed-none">Nothing found. Try another word, for example "grip" or "wait".</div>');
+    if (id && !el.contains(document.activeElement)) { const b = App.$$('button', el).find(x => x.dataset.id === id); if (b) b.focus({ preventScroll: true }); }
+  }
+  async function insertEntry(id) {
+    const e = LN.get(id), d = cur();
+    if (!e) return;
+    if (!d) { App.toast('Open a program first.', 'info'); return; }
+    if (!(await mayEdit(d.id)) || d !== cur()) return;
+    if (ui.narrow) setSide(null);
+    focus(); insertParts(d, LN.fill(e, lineCtx(d, insertAt(d).li)));
+  }
+
   function setProblems(on) { ui.prob = on; renderProblems(); }
   function renderProblems() {
-    const d = cur(), L = d ? d.syntax.concat(d.motion).sort((a, b) => a.line - b.line) : [], b = $e('sProb');
-    setHtml(b, `${App.icon(L.length ? 'alarm' : 'check')}<span>${L.length ? plural(L.length, 'problem') : 'No problems'}</span>`);
-    b.classList.toggle('bad', !!L.length); b.hidden = !d;
+    const d = cur(), L = d ? d.syntax.concat(d.calls, d.motion).sort((a, b) => a.line - b.line) : [], O = d ? d.others : [], n = L.length + O.length, b = $e('sProb');
+    setHtml(b, `${App.icon(n ? 'alarm' : 'check')}<span>${n ? plural(n, 'problem') : 'No problems'}</span>`);
+    b.classList.toggle('bad', !!n); b.hidden = !d;
     $e('prob').hidden = !ui.prob || !d;
     if (!ui.prob || !d) return;
-    setHtml($e('probl'), L.length ? L.slice(0, 200).map(p => `<button data-act="line" data-line="${p.line}"><i>Line ${p.line + 1}</i><em>${p.motion ? 'Motion' : 'Syntax'}</em><span>${esc(p.msg)}</span></button>`).join('')
+    const row = p => `<button data-act="line" data-line="${p.line}"><i>Line ${p.line + 1}</i><em>${p.motion ? 'Motion' : p.name ? 'Call' : 'Syntax'}</em><span>${esc(p.msg)}</span></button>`;
+    setHtml($e('probl'), n ? L.slice(0, 200).map(p => (p.name ? `<div class="ed-prow">${row(p)}<button class="sm" data-act="mkcall" data-name="${esc(p.name)}" title="Create this program and open it">Create it</button></div>` : row(p))).join('')
+      + O.slice(0, 200).map(p => `<button data-act="other" data-id="${esc(p.progId)}" data-line="${p.line}" title="Open this program"><i>Line ${p.line + 1}</i><em>Motion</em><span><b>${esc(progName(p.progId))}:</b> ${esc(p.msg)}</span></button>`).join('')
       : '<div class="ed-none">No problems. Use Check to test the motions too.</div>');
   }
   function renderTabs() {
@@ -1161,7 +1481,7 @@
     if (d) {
       if (d.clash) { c = 'warn'; h = '<span>This program was also changed in another window. Which version do you want to keep?</span><button class="sm" data-act="mine">Keep this version</button><button class="sm" data-act="theirs">Load the other version</button>'; }
       else if (d.gone) { c = 'warn'; h = '<span>This program was deleted in another window.</span><button class="sm" data-act="restore">Save it again</button><button class="sm" data-act="dropgone">Close it</button>'; }
-      else if (running(d.id)) { c = 'info'; h = '<span>The program is running. Stop the program to edit.</span>'; }
+      else if (running(d.id)) { c = 'info'; h = s.programId && s.programId !== d.id ? `<span>${esc(progName(s.programId))} is running and calls this program. Stop it to edit.</span>` : '<span>The program is running. Stop the program to edit.</span>'; }
       else if (!eng()) { c = 'info'; h = '<span>Read-only – log in as engineer to edit.</span><button class="sm" data-act="login">Log in</button>'; }
       else if (s.online && s.robotId !== d.robotId) h = `<span>This program is for ${esc(d.robotName)}. The simulator has ${esc(s.robotName || 'another robot')}, so you can edit it but not run it.</span>`;
     }
@@ -1176,7 +1496,7 @@
     setText($e('sSim'), s.online ? 'Simulator connected' : NOT_CONNECTED); setTitle($e('sSim'), s.online ? `Robot in the simulator: ${s.robotName || ''}` : NOT_CONNECTED);
     if ($e('sDot').className !== dot) $e('sDot').className = dot;
     setText($e('sSav'), !d ? '' : d.clash || d.gone || d.err ? 'Not saved' : dirty(d) ? 'Saving …' : 'Saved'); setTitle($e('sSav'), d ? d.err : '');
-    const o = s.online && s.active && (!d || s.programId !== d.id) ? ui.list.find(r => r.id === s.programId) : null;
+    const o = s.online && s.active && (!d || (s.curId || s.programId) !== d.id) ? ui.list.find(r => r.id === (s.curId || s.programId)) : null;
     setText($e('sSta'), s.online ? (STATE[s.state] || String(s.state)) + (o ? `: ${o.name}` : '') : ''); setTitle($e('sSta'), s.msg || '');
     $e('sSta').classList.toggle('bad', !!s.online && s.state === 'error');
   }
@@ -1196,6 +1516,21 @@
   }
   function refreshSoon() { later('ref', refresh, 60); }
 
+  // shows the program that contains the running line, and the main program again at the end. Only while the user
+  // looks at a program of this run and has done nothing in it for 3 s.
+  function followCall(s) {
+    const now = Date.now(), d = cur(), used = now - ui.userScroll < 3000;
+    if (!s.active) {
+      const f = ui.follow1; ui.follow1 = null;
+      if (f && d && d.id === f.to && !used && !ui.pal && ui.docs.has(f.from)) activate(f.from);
+      return;
+    }
+    const to = s.curId;
+    if (!to || !d || to === d.id || s.state !== 'run' || used || ui.opening || ui.pal || now - ui.followAt < 400 || !inUse(s, d.id)) return;
+    if (!ui.docs.has(to) && !(ui.follow && ui.list.some(r => r.id === to))) return;
+    ui.followAt = now; ui.follow1 = { from: s.programId, to };
+    if (ui.docs.has(to)) activate(to); else open(to, null, true);
+  }
   // follows the simulator: line, state, connection
   function tick() {
     if (!ui.root || !ui.root.clientWidth) return;
@@ -1205,14 +1540,15 @@
       ui.autoId = s.programId;
       open(s.programId, null, true);
     }
+    followCall(s);
     const k = JSON.stringify(s);
     if (k === ui.skey) return;
     ui.s = s; ui.skey = k;
     paint();
     const rest = JSON.stringify(Object.assign({}, s, { line: 0 }));
-    if (rest !== ui.robotKey) { ui.robotKey = rest; if (!s.online) ui.model.key = ''; refresh(); renderPositions(); checkModel(); }
+    if (rest !== ui.robotKey) { ui.robotKey = rest; refresh(); renderPositions(); checkModel(); }
     const d = cur();
-    if (d && s.active && s.state === 'run' && s.programId === d.id && s.line >= 0 && Date.now() - ui.userScroll > 3000) {
+    if (d && s.active && s.state === 'run' && (s.curId || s.programId) === d.id && s.line >= 0 && Date.now() - ui.userScroll > 3000) {
       const y = PAD + s.line * LH, h = scroll.clientHeight;
       if (y < scroll.scrollTop + LH || y > scroll.scrollTop + h - 3 * LH) scroll.scrollTop = Math.max(0, y - h / 3);
     }
@@ -1224,9 +1560,11 @@
     ['dup', 'Duplicate program', ''], ['ren', 'Rename program', 'F2'], ['del', 'Delete program', ''], ['import', 'Import program file', ''], ['export', 'Export program file', ''],
     ['undo', 'Undo', 'Ctrl+Z'], ['redo', 'Redo', 'Ctrl+Y'], ['find', 'Find', 'Ctrl+F'], ['replace', 'Replace', 'Ctrl+H'], ['searchall', 'Search in all programs', 'Ctrl+Shift+F'],
     ['goline', 'Go to line', 'Ctrl+G'], ['nextprob', 'Next problem', 'F8'], ['comment', 'Comment on or off', 'Ctrl+/'],
+    ['suggest', 'Show line suggestions', 'Ctrl+Space'], ['autosug', 'Suggest lines while typing: on or off', ''], ['gocall', 'Open the called program', 'F12'],
     ['run', 'Run program', 'F9'], ['runfrom', 'Run from the cursor', 'Shift+F9'], ['step', 'Run one step', 'F10'], ['hold', 'Hold program', ''], ['stop', 'Stop program', 'Shift+F5'], ['check', 'Check program', ''],
     ['teach', 'Teach position', ''], ['touchcur', 'Touch up the position under the cursor', ''],
-    ['explorer', 'Show programs', 'Ctrl+Shift+E'], ['positions', 'Show positions', ''], ['problems', 'Show or hide problems', 'Ctrl+Shift+M'], ['sidebar', 'Show or hide the side bar', 'Ctrl+B'],
+    ['followsub', 'Follow into called programs: on or off', ''],
+    ['explorer', 'Show programs', 'Ctrl+Shift+E'], ['positions', 'Show positions', ''], ['lines', 'Show the line library', 'Ctrl+Shift+L'], ['assistant', 'Show the assistant', 'Ctrl+I'], ['problems', 'Show or hide problems', 'Ctrl+Shift+M'], ['sidebar', 'Show or hide the side bar', 'Ctrl+B'],
   ];
   function nextProblem() {
     const d = cur(), L = d ? [...d.errs.keys()].sort((a, b) => a - b) : [];
@@ -1253,6 +1591,7 @@
       case 'touch': return touchUp(ds.p);
       case 'touchcur': return touchUp(null);
       case 'goto': return goTo(ds.p);
+      case 'config': return pickConfig(ds.p);
       case 'posren': return renamePos(ds.p);
       case 'posdel': return deletePos(ds.p);
       case 'pos': ui.posOpen = ui.posOpen === ds.p ? null : ds.p; return renderPositions();
@@ -1263,17 +1602,27 @@
       case 'del': return x ? remove(x) : null;
       case 'import': return importFiles();
       case 'export': return x ? exportFile(x) : null;
-      case 'open': return open(ds.id);
+      case 'open': ui.userScroll = Date.now(); return open(ds.id);
       case 'group': {
         const now = robotNow().id, set = ds.id === now || !now ? ui.shut : ui.open;
         if (set.has(ds.id)) set.delete(ds.id); else set.add(ds.id);
         return renderExplorer();
       }
-      case 'tab': if (ds.id !== ui.id) activate(ds.id); return focus();
+      case 'tab': ui.userScroll = Date.now(); if (ds.id !== ui.id) activate(ds.id); return focus();
       case 'close': return x ? closeTab(x) : null;
       case 'hit': return open(ds.id, { line: +ds.line, from: +ds.from, to: +ds.to });
       case 'side': return setSide(ui.side === ds.v ? null : ds.v);
-      case 'explorer': case 'positions': return setSide(id);
+      case 'explorer': case 'positions': case 'assistant': return setSide(id);
+      case 'lines': setSide(id); $e('lq').focus(); return $e('lq').select();
+      case 'lent': ui.lineOpen = ui.lineOpen === ds.id ? null : ds.id; return renderLines();
+      case 'lgrp': if (ui.lineShut.has(ds.id)) ui.lineShut.delete(ds.id); else ui.lineShut.add(ds.id); return renderLines();
+      case 'lins': return insertEntry(ds.id);
+      case 'suggest': if (!d) return null; if (!canEdit(d)) return refuse(); focus(); return suggest('force');
+      case 'autosug': setAuto(!ui.auto); return el ? null : App.toast(`Suggest lines while typing: ${ui.auto ? 'on' : 'off'}.`, 'info', 2000);
+      case 'followsub': ui.follow = !ui.follow; ls.set('ed.follow', ui.follow); return App.toast(`Follow into called programs: ${ui.follow ? 'on' : 'off'}.`, 'info', 2000);
+      case 'gocall': return goCall();
+      case 'mkcall': return createCalled(ds.name);
+      case 'other': return open(ds.id, { line: +ds.line });
       case 'sidebar': return setSide(ui.side ? null : 'explorer');
       case 'searchall': {
         const t = d && document.activeElement === ta ? d.src.slice(d.sel[0], d.sel[1]) : '';
@@ -1298,15 +1647,15 @@
       case 'comment': return lineCmd('comment');
       case 'problems': return setProblems(!ui.prob);
       case 'login': return App.Auth.requireEng().then(ok => { if (ok) focus(); });
-      case 'mine': return d && d.clash ? keepMine(d) : null;
-      case 'theirs': if (d && d.clash) { adopt(d, d.clash); refresh(); } return null;
-      case 'restore': if (d) { d.restore = true; return save(d); } return null;
+      case 'mine': case 'theirs': case 'restore': return settle(d, id);
       case 'dropgone': return d ? drop(d) : null;
       default: return null;
     }
   }
 
   // ==================== keyboard ====================
+  // Escape: no more suggestions on this line
+  function hush() { const d = cur(); closePop(); ui.ghost = null; if (d) ui.hush = { li: lineAt(d, caretOff()) }; paint(); }
   function onKey(e) {
     const mod = App.$('#modal'), t = e.target, k = e.key || '', l = k.toLowerCase(), alt = e.altKey, sh = e.shiftKey;
     const ctrl = (e.ctrlKey || e.metaKey) && !alt;     // AltGr reports Ctrl+Alt: that is typing, not a shortcut
@@ -1320,14 +1669,21 @@
       if (k === 'Enter') { done(); runPal(ui.pal.i); return; }
       if (k === 'Escape' || k === 'Tab') { done(); closePal(true); return; }
     }
+    const inBar = t.closest && t.closest('.as-root');   // the assistant has its own keys for writing
+    if (t === ta && k === 'Tab' && ui.ghost && !sh && !ctrl && !alt && !(ui.pop && ui.pop.chosen)) { done(); acceptGhost(); return; }
     if (t === ta && ui.pop) {
       const p = ui.pop, n = p.items.length;
-      if ((k === 'ArrowDown' || k === 'ArrowUp') && !alt && !ctrl && !sh) { done(); p.i = (p.i + (k === 'ArrowDown' ? 1 : -1) + n) % n; p.soft = false; paintPop(); return; }
-      if ((k === 'Enter' || (k === 'Tab' && !sh)) && !p.soft && !ctrl && !alt) { done(); accept(p.i); return; }
-      if (k === 'Escape') { done(); closePop(); return; }
+      if ((k === 'ArrowDown' || k === 'ArrowUp') && !alt && !ctrl && !sh) {
+        // the list that opened by itself doesn't hold the cursor back; on the last line Down goes into the list
+        if (p.i < 0 && (k === 'ArrowUp' || (!p.part && !p.force && p.li < cur().lines.length - 1))) closePop();
+        else { done(); p.i = p.i < 0 ? 0 : (p.i + (k === 'ArrowDown' ? 1 : -1) + n) % n; p.soft = false; p.chosen = true; paintPop(); return; }
+      } else if ((k === 'Enter' || (k === 'Tab' && !sh)) && !p.soft && p.i >= 0 && !ctrl && !alt) { done(); accept(p.i); return; }
+      else if (k === 'Tab' && !sh && !p.soft && !ctrl && !alt) { done(); p.i = 0; p.chosen = true; paintPop(); return; } // Tab goes into the list
+      else if (k === 'Escape') { done(); hush(); return; }
     }
+    if (t === ta && k === 'Escape' && ui.ghost) { done(); hush(); return; }
     if (ctrl) {
-      const field = t !== ta && (t.tagName === 'INPUT' || t.tagName === 'SELECT');
+      const field = t !== ta && ['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName);
       if (l === 's') { go('save'); return; }
       if (l === 'n' && !sh) { go('new'); return; }
       if (l === 'p') { done(); openPal(sh ? '>' : ''); return; }
@@ -1336,6 +1692,8 @@
       if (l === 'h' && !sh) { go('replace'); return; }
       if (l === 'g' && !sh) { go('goline'); return; }
       if (l === 'e' && sh) { go('explorer'); return; }
+      if (l === 'l' && sh) { go('lines'); return; }
+      if (l === 'i' && !sh) { go('assistant'); return; }
       if (l === 'm' && sh) { go('problems'); return; }
       if (l === 'b' && !sh) { go('sidebar'); return; }
       if (l === 'w' && !sh && ui.id) { go('close'); return; }
@@ -1353,8 +1711,9 @@
       if (k === 'F8') { go('nextprob'); return; }
       if (k === 'F9') { go(sh ? 'runfrom' : 'run'); return; }
       if (k === 'F10' && !sh) { go('step'); return; }
+      if (k === 'F12' && !sh && t === ta) { go('gocall'); return; }
       const row = t.dataset && t.dataset.act === 'open' ? t : null;
-      if (k === 'F2') { go('ren', row); return; }
+      if (k === 'F2' && !inBar) { go('ren', row); return; }
       if (k === 'Delete' && row) { go('del', row); return; }
     }
     if (t === $e('fq') || t === $e('fr')) {
@@ -1363,14 +1722,14 @@
     }
     if (t === $e('sq') && k === 'Enter') { done(); search(); return; }
     // rows, tabs and links that are not buttons
-    if ((k === 'Enter' || k === ' ') && t.dataset && t.dataset.act && t.tagName !== 'BUTTON') { go(t.dataset.act, t); return; }
+    if (!inBar && (k === 'Enter' || k === ' ') && t.dataset && t.dataset.act && t.tagName !== 'BUTTON') { go(t.dataset.act, t); return; }
     const box = (k === 'ArrowDown' || k === 'ArrowUp') && !ctrl && !alt && t.closest ? t.closest('.ed-list') : null;
     if (box) {
       const L = App.$$('button, tr[tabindex]', box).filter(x => !x.disabled), n = L[L.indexOf(t) + (k === 'ArrowDown' ? 1 : -1)];
       if (n) { done(); n.focus(); }
       return;
     }
-    if (t !== ta) { if (k === 'Escape' && ui.f.open && t !== document.body) { done(); closeFind(); } return; }
+    if (t !== ta) { if (k === 'Escape' && ui.f.open && !inBar && t !== document.body) { done(); closeFind(); } return; }
 
     // ---------- text box ----------
     const d = cur();
@@ -1398,6 +1757,8 @@
     ui.root = el; ui.host = host; ui.standalone = !!standalone;
     const saved = ls.get('ed.side', null), key = id => { const c = COMMANDS.find(x => x[0] === id); return c && c[2] ? ` data-k="${c[2]}"` : ''; };
     if (saved && Number.isFinite(saved.w)) ui.sideW = App.clamp(saved.w, 180, 460);
+    if (saved && Number.isFinite(saved.a)) ui.asstW = App.clamp(saved.a, 260, 700);
+    ui.auto = ls.get('ed.suggest', true) !== false; ui.follow = ls.get('ed.follow', true) !== false;
     const t = (id, icon, title, label, cls) => `<button data-act="${id}" class="${cls || ''}" data-t="${title}"${key(id)} aria-label="${title}">${icon}${label ? `<span>${label}</span>` : ''}</button>`;
     const side = (v, icon, title) => `<button data-act="side" data-v="${v}" title="${title}" aria-label="${title}">${icon}</button>`;
     const inp = (id, ph) => `<input class="ed-in" id="ed-${id}" type="text" placeholder="${ph}" aria-label="${ph}" autocomplete="off" spellcheck="false">`;
@@ -1405,13 +1766,13 @@
     el.classList.add('ed-root'); el.tabIndex = -1;
     el.innerHTML = `
       <div class="ed-tb" role="toolbar" aria-label="Program">
-        <div class="ed-grp">${t('save', App.icon('save'), 'Save')}${t('undo', IC.undo, 'Undo')}${t('redo', IC.redo, 'Redo')}</div>
+        <div class="ed-grp">${t('save', App.icon('save'), 'Save')}${t('undo', IC.undo, 'Undo')}${t('redo', IC.redo, 'Redo')}${t('suggest', IC.hint, 'Suggest a line')}</div>
         <div class="ed-grp">${t('run', App.icon('play'), 'Run program', 'Run', 'ed-run')}${t('runfrom', IC.runfrom, 'Run from the cursor')}${t('step', App.icon('step'), 'Run one step')}${t('hold', App.icon('pause'), 'Hold')}${t('stop', App.icon('stop'), 'Stop')}${t('check', App.icon('check'), 'Check the text and all motions', 'Check')}</div>
         <div class="ed-grp"><select id="ed-kind" aria-label="Motion type" title="Motion type"><option>MOVJ</option><option>MOVL</option><option>MOVC</option></select>
           <div class="in ed-spd" id="ed-spdb"><input id="ed-spd" type="text" inputmode="decimal" aria-label="Speed" title="Speed" autocomplete="off"><span class="u" id="ed-spdu">%</span></div>${t('teach', App.icon('teach'), 'Store the present robot position and insert a motion line', 'Teach position')}</div>
       </div>
       <div class="ed-body">
-        <nav class="ed-act" aria-label="Side bar">${side('explorer', IC.files, 'Programs')}${side('search', IC.search, 'Search in all programs')}${side('positions', App.icon('teach'), 'Positions')}</nav>
+        <nav class="ed-act" aria-label="Side bar">${side('explorer', IC.files, 'Programs')}${side('search', IC.search, 'Search in all programs')}${side('positions', App.icon('teach'), 'Positions')}${side('lines', IC.lines, 'Line library')}${side('assistant', IC.chat, 'Assistant')}</nav>
         <aside class="ed-side" id="ed-side">
           <div class="ed-pane" id="ed-p-explorer">
             <div class="ed-ph">Programs</div>
@@ -1429,6 +1790,12 @@
             <div class="ed-ph">Positions</div>
             <div class="ed-list" id="ed-posl"></div>
           </div>
+          <div class="ed-pane" id="ed-p-lines" hidden>
+            <div class="ed-ph">Line library</div>
+            <div class="ed-fld">${inp('lq', 'Search, for example grip or wait')}</div>
+            <div class="ed-list" id="ed-linl"></div>
+          </div>
+          <div class="ed-pane" id="ed-p-assistant" hidden></div>
         </aside>
         <div class="ed-split" id="ed-split"></div>
         <div class="ed-main">
@@ -1455,15 +1822,15 @@
       </div>
       <div class="ed-status">
         <button id="ed-sProb" data-act="problems" title="Show or hide problems"></button><span id="ed-sRob"></span><span class="ed-sim"><i id="ed-sDot" class="dot"></i><span id="ed-sSim"></span></span>
-        <span class="spacer"></span><span id="ed-sSta"></span><span id="ed-sSav"></span><span id="ed-sPos"></span>
+        <span class="spacer"></span><button id="ed-sSug" data-act="autosug"></button><span id="ed-sSta"></span><span id="ed-sSav"></span><span id="ed-sPos"></span>
       </div>
       <div class="ed-pop" id="ed-pop" role="listbox" hidden></div>
       <div class="ed-pal" id="ed-pal" hidden><input class="ed-in" id="ed-palq" type="text" aria-label="Search programs and commands" placeholder="Program name, &gt; command, : line" autocomplete="off" spellcheck="false"><div class="ed-pall" id="ed-pall" role="listbox"></div></div>`;
     ta = $e('ta'); sheet = $e('sheet'); layer = $e('layer'); gutter = $e('gutter'); scroll = $e('scroll');
     ui.narrow = el.clientWidth > 0 && el.clientWidth < NARROW; el.classList.toggle('ed-narrow', ui.narrow);
     wire(el);
-    setSide(ui.narrow ? null : saved && (saved.v === null || ['explorer', 'search', 'positions'].includes(saved.v)) ? saved.v : 'explorer');
-    paintSpeed(); refresh(); renderProblems();
+    setSide(ui.narrow ? null : saved && (saved.v === null || SIDES.includes(saved.v)) ? saved.v : 'explorer');
+    paintSpeed(); paintOptions(); refresh(); renderProblems();
     ui.ready = (async () => {
       try { await loadDefs(); await refreshList(); await restore(); } catch (e) { console.error(e); }
       ui.isReady = true; saveTabs(); ui.skey = ''; tick();
@@ -1476,7 +1843,7 @@
       const b = e.target.closest('[data-act]');
       if (b && el.contains(b)) { if (!b.disabled) act(b.dataset.act, b); return; }
       const i = e.target.closest('.ed-pi');
-      if (!i || i.classList.contains('off')) return;
+      if (!i || i.classList.contains('off') || !el.contains(i)) return;
       if (ui.pop && $e('pop').contains(i)) accept(+i.dataset.i); else if (ui.pal) runPal(+i.dataset.i);
     });
     el.addEventListener('mousedown', e => {
@@ -1484,17 +1851,19 @@
       // these keep the cursor in the text
       if (e.target.closest('.ed-tb button, .ed-pop, .ed-pall, .ed-status button, .ed-bar button, .ed-pb button')) e.preventDefault();
     });
+    el.addEventListener('dblclick', e => { const b = e.target.closest('.ed-lh'); if (b) act('lins', b); });
     el.addEventListener('auxclick', e => { const b = e.target.closest('.ed-tab'); if (b && e.button === 1) { e.preventDefault(); act('close', b); } });
 
     ta.addEventListener('beforeinput', e => {
       if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); undo(e.inputType === 'historyUndo'); return; }
-      ui.before = [ta.selectionStart, ta.selectionEnd];
+      if (!ui.self) ui.before = [ta.selectionStart, ta.selectionEnd];
     });
     ta.addEventListener('input', onInput);
     ta.addEventListener('compositionstart', () => { const d = cur(); closePop(); if (d) ui.comp = { id: d.id, src: d.src, sel: d.sel.slice() }; });
     ta.addEventListener('compositionend', compositionEnd);
     document.addEventListener('selectionchange', () => { if (document.activeElement === ta) caretMoved(); });
-    ta.addEventListener('blur', () => { closePop(); const d = cur(); if (d && dirty(d) && !d.clash && !d.gone) save(d); });
+    ta.addEventListener('click', e => { if (e.ctrlKey || e.metaKey) { const d = cur(); if (d && LN.opOf(d.lines[lineAt(d, caretOff())]) === 'CALL') act('gocall'); } else if (e.detail === 1) atBlank(); });
+    ta.addEventListener('blur', () => { closePop(); if (ui.ghost) { ui.ghost = null; paint(); } const d = cur(); if (d && dirty(d) && !d.clash && !d.gone) save(d); });
     ta.addEventListener('mousemove', e => {
       const d = cur(), m = d && d.errs.get(Math.floor((e.offsetY - PAD) / LH));
       setTitle(ta, m ? m.join('\n') : '');
@@ -1523,6 +1892,7 @@
       if (/^\d+(\.\d+)?$/.test(v)) ui.speed[ui.kind] = v;
     });
     $e('filter').addEventListener('input', renderExplorer);
+    $e('lq').addEventListener('input', renderLines);
     let wait = 0; $e('sq').addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(search, 250); });
     $e('fq').addEventListener('input', () => { computeHits(); findNext(1, true); });
     $e('palq').addEventListener('input', paintPal);
@@ -1531,16 +1901,20 @@
     const sp = $e('split');
     sp.addEventListener('pointerdown', e => {
       e.preventDefault(); sp.setPointerCapture(e.pointerId);
-      const x0 = e.clientX, w0 = ui.sideW;
-      const mv = ev => { ui.sideW = Math.round(App.clamp(w0 + ev.clientX - x0, 180, Math.max(180, Math.min(460, el.clientWidth - 260)))); $e('side').style.width = ui.sideW + 'px'; };
-      const up = () => { sp.removeEventListener('pointermove', mv); sp.removeEventListener('pointerup', up); sp.removeEventListener('pointercancel', up); ls.set('ed.side', { v: ui.side, w: ui.sideW }); };
+      const x0 = e.clientX, as = ui.side === 'assistant', w0 = sideW(ui.side), lo = as ? 260 : 180;
+      const mv = ev => {
+        const w = Math.round(App.clamp(w0 + ev.clientX - x0, lo, Math.max(lo, Math.min(as ? 700 : 460, el.clientWidth - (as ? 300 : 260)))));
+        if (as) ui.asstW = w; else ui.sideW = w;
+        $e('side').style.width = w + 'px';
+      };
+      const up = () => { sp.removeEventListener('pointermove', mv); sp.removeEventListener('pointerup', up); sp.removeEventListener('pointercancel', up); ls.set('ed.side', { v: ui.side, w: ui.sideW, a: ui.asstW }); };
       sp.addEventListener('pointermove', mv); sp.addEventListener('pointerup', up); sp.addEventListener('pointercancel', up);
     });
     new ResizeObserver(() => {
       const w = el.clientWidth;
       if (!w) return;
       const nr = w < NARROW;
-      if (nr !== ui.narrow) { ui.narrow = nr; el.classList.toggle('ed-narrow', nr); setSide(nr ? null : ui.side || 'explorer'); }
+      if (nr !== ui.narrow) { ui.narrow = nr; el.classList.toggle('ed-narrow', nr); setSide(nr ? null : ui.side || 'explorer'); } else if (ui.side === 'assistant') $e('side').style.width = sideW('assistant') + 'px';
     }).observe(el);
     new ResizeObserver(() => {
       const d = cur();
@@ -1552,6 +1926,7 @@
 
     App.on('user', () => { refresh(); renderPositions(); if (!eng()) flush(); });
     App.on('robot', () => { rbCache.clear(); ui.skey = ''; renderPositions(); });
+    App.on('tool', () => { xyzCache = new WeakMap(); ui.skey = ''; renderPositions(); });
     App.on('programs', m => {
       later('list', refreshList, 80);
       const d = ui.docs.get(m.id);
@@ -1560,6 +1935,101 @@
     });
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     window.addEventListener('pagehide', () => { flush(); });
+  }
+  // ==================== assistant ====================
+  // everything the assistant may do goes through these functions; changes use change(), so undo, checks and saving work as usual
+  const recOf = d => ({ id: d.id, name: d.name, robotId: d.robotId, robotName: d.robotName, src: d.src, pos: d.pos });
+  const problemsOf = d => d.syntax.concat(d.calls).sort((a, b) => a.line - b.line).map(p => ({ line: p.line, msg: p.msg }));
+  const bridge = {
+    status: () => st(),
+    call: (cmd, args) => call(cmd, args),
+    toast: (m, k, ms) => App.toast(m, k, ms),
+    eng, requireEng: () => App.Auth.requireEng(),
+    // open program with cursor and selection, or null
+    current() {
+      const d = cur();
+      if (!d) return null;
+      const [a, b] = d.sel;
+      return Object.assign(recOf(d), { line: lineAt(d, caretOff()), from: lineAt(d, a), to: a === b ? -1 : lineAt(d, b) });
+    },
+    program: id => { const d = ui.docs.get(id); return d ? recOf(d) : null; },
+    async list() {
+      await refreshList();
+      const now = robotNow().id;
+      return ui.list.map(r => { const d = ui.docs.get(r.id); return { id: r.id, name: r.name, robotId: r.robotId, robotName: r.robotName, lines: (d ? d.src : r.src).split('\n').length, open: r.id === ui.id, mine: r.robotId === now }; });
+    },
+    robot: () => robotNow(),
+    async read(id) { const d = ui.docs.get(id); if (d) return recOf(d); const r = await App.Programs.get(id); return r ? { id: r.id, name: r.name, robotId: r.robotId, robotName: r.robotName, src: norm(r.src), pos: r.pos } : null; },
+    open: (id, line) => open(id, line == null ? null : { line }, true),
+    problems(id) { const d = ui.docs.get(id); if (!d) return []; syntax(d); if (d === cur()) { paint(); renderProblems(); caretInfo(); } return problemsOf(d); },
+    // error text or null
+    async change(id, src, pos) {
+      let d = ui.docs.get(id);
+      if (!d) return 'The program is not open any more.';
+      if (!(await mayEdit(id))) return eng() ? 'The program is running. Stop it first.' : 'Engineer level is needed to change programs.';
+      d = ui.docs.get(id);
+      if (!d) return 'The program is not open any more.';
+      if (!canEdit(d) || d.clash || d.gone) return 'The program can\'t be changed now.';
+      const p = Object.assign({}, pos), test = App.Programs.validate({ id: d.id, name: d.name, robotId: d.robotId, robotName: d.robotName, src, pos: p, createdAt: d.createdAt, modifiedAt: d.createdAt });
+      if (test) return test;
+      if (d === cur() && ui.comp) return 'The program is being edited.';
+      closePop(); d.snip = null;
+      change(d, src, { pos: samePos(d.pos, p) ? null : p, sel: src === d.src ? d.sel.slice() : null });
+      if (d === cur()) reveal(d, lineAt(d, d.sel[1]), true);
+      syntax(d);
+      if (d === cur()) { paint(); renderProblems(); caretInfo(); }
+      return null;
+    },
+    // { id } or { error }
+    async create(name, src, pos, robot) {
+      const e = App.Programs.nameError(name), rb = robot || robotNow();
+      if (e) return { error: e };
+      if (!rb.id) return { error: 'No robot is known. Open a simulation or a program first.' };
+      if (!(await mayEdit())) return { error: 'Engineer level is needed to create programs.' };
+      try {
+        if ((await App.Programs.list()).some(x => x.robotId === rb.id && callKey(x.name) === callKey(name))) return { error: `A program "${name}" exists already for this robot.` };
+        const r = await App.Programs.put(App.Programs.create({ name, robotId: rb.id, robotName: String(rb.name).replace(/[\r\n]+/g, ' '), src: src || blankSrc(name, rb.name), pos: pos || {} }));
+        await refreshList(); await open(r.id, null, true);
+        return { id: r.id };
+      } catch (x) { return { error: String((x && x.message) || x) }; }
+    },
+    // dry run: { syntax, motion:[{ name, line, msg }], note }
+    async check(id) {
+      if (!ui.docs.has(id) && !(await open(id, null, true))) return { error: 'The program could not be opened.' };
+      const d = ui.docs.get(id), s = st();
+      await refreshList(); syntax(d); d.motion = []; d.others = []; mapErrors(d);
+      if (d === cur()) { paint(); renderProblems(); caretInfo(); }
+      const L = problemsOf(d);
+      if (L.length) return { syntax: L, motion: [], note: 'The motions are checked when the text has no errors.' };
+      if (!s.online || s.robotId !== d.robotId) return { syntax: [], motion: [], note: s.online ? 'Motions not checked: the simulator has another robot.' : 'Motions not checked: the simulator is not connected.' };
+      const e = await hostCheck(d);
+      return e ? { error: e.error } : { syntax: [], motion: d.motion.concat(d.others).map(p => ({ name: progName(p.progId), line: p.line, msg: p.msg })), note: '' };
+    },
+    async run(id) {
+      if (ui.id !== id && !(await open(id, null, true))) return 'The program could not be opened.';
+      const r = await start('run');
+      return r.error || null;
+    },
+    async stop() { const w = why('stop'); if (w) return w; const r = await call('stop'); tick(); return r.ok ? null : r.error; },
+    // tool point of a position [mm] without asking the simulator, or null
+    xyz: (robotId, q) => tcp(robotId, q),
+    config: (robotId, q) => configName(robotId, q),
+    async insert(text) {
+      const d = cur();
+      if (!d) { App.toast('Open a program first.', 'info'); return; }
+      if (!(await mayEdit(d.id)) || d !== cur()) return;
+      insertLine(d, norm(text).replace(/\n+$/, ''));
+      App.toast('Inserted at the cursor.', 'ok', 2000);
+    },
+  };
+  function openAssistant() {
+    const el = $e('p-assistant');
+    if (!ui.asst) {
+      if (!App.Assistant || !App.Assistant.build) { setHtml(el, '<div class="ed-ph">Assistant</div><div class="ed-none">The assistant is not available.</div>'); return; }
+      ui.asst = true; App.Assistant.build(el, bridge);
+    }
+    App.Assistant.show();
+    checkModel(true);
   }
   function focus() { if (!ui.root) return; if (cur()) ta.focus({ preventScroll: true }); else ui.root.focus({ preventScroll: true }); }
 

@@ -150,6 +150,59 @@
     return out;
   }
 
+  // ---------- called programs ----------
+  const key = n => App.Program.callKey(n);
+  const calls = r => App.Program.parse(r.src, r.pos).ins.filter(i => i.op === 'CALL');
+  // Everything that a program calls, directly or through others. prog: { name, robotId, src, pos } – it doesn't have to be stored.
+  // → { list: records without prog itself, missing: [{ prog: name of the calling program, progId, line, name }], cycle: 'A → B → A' | null }
+  async function closure(prog) {
+    const out = { list: [], missing: [], cycle: null }, main = calls(prog);
+    if (!main.length) return out;
+    const all = new Map(), state = new Map();
+    (await list()).forEach(r => { if (r.robotId === prog.robotId) all.set(key(r.name), r); });
+    all.set(key(prog.name), prog); // the given version counts, not the stored one
+    const visit = (p, way) => {
+      const path = way.concat(p); state.set(p, 1);
+      for (const i of p === prog ? main : calls(p)) {
+        const c = all.get(key(i.name));
+        if (!c) out.missing.push({ prog: p.name, progId: p.id, line: i.line, name: i.name });
+        else if (state.get(c) === 1) out.cycle = out.cycle || path.slice(path.indexOf(c)).concat(c).map(x => x.name).join(' → ');
+        else if (!state.has(c)) { out.list.push(c); visit(c, path); }
+      }
+      state.set(p, 2);
+    };
+    visit(prog, []);
+    return out;
+  }
+  // programs of the same robot that call the program with this name
+  async function callers(name, robotId) {
+    const k = key(name);
+    return (await list()).filter(r => r.robotId === robotId && key(r.name) !== k && calls(r).some(i => key(i.name) === k));
+  }
+
+  // the same text with other names in the CALL lines; names: Map from the key of the old name to the new name
+  const renameCalls = (src, names) => src.split('\n').map(t => { const m = /^(\s*CALL\s+)(.+?)(\s*)$/i.exec(t), n = m && names.get(key(m[2])); return n ? m[1] + n + m[3] : t; }).join('\n');
+  // Stores the called programs of a simulation file. A program that is already there is used; when it differs, the one from the
+  // file gets another name. main: program of the simulation, its CALL lines are adapted.
+  async function addSubs(subs, main, robotId, robotName) {
+    if (!subs.length) return;
+    const same = (a, b) => lines(a.src) === lines(b.src) && JSON.stringify(copyPos(a.pos)) === JSON.stringify(copyPos(b.pos));
+    const taken = new Set(subs.map(p => key(p.name)));
+    const free = async n => { let u = await uniqueName(n, robotId); for (let i = 2; taken.has(key(u)); i++) u = await uniqueName(`${n.slice(0, 34).trim()} ${i}`, robotId); taken.add(key(u)); return u; };
+    const names = new Map(), mine = new Map((await list()).filter(r => r.robotId === robotId).map(r => [key(r.name), r]));
+    for (const p of subs) { const r = mine.get(key(p.name)); if (r && !same(r, p)) names.set(key(p.name), await free(p.name)); }
+    // a program that calls a renamed one needs another text, so it can't be shared with the library either
+    for (let more = names.size > 0; more;) {
+      more = false;
+      for (const p of subs) if (!names.has(key(p.name)) && mine.has(key(p.name)) && renameCalls(p.src, names) !== p.src) { names.set(key(p.name), await free(p.name)); more = true; }
+    }
+    for (const p of subs) {
+      const n = names.get(key(p.name));
+      if (n || !mine.has(key(p.name))) await put(create({ name: n || p.name, robotId, robotName, src: renameCalls(p.src, names), pos: p.pos }));
+    }
+    if (main) main.src = renameCalls(main.src, names);
+  }
+
   // ---------- files ----------
   function toFile(r) {
     return JSON.stringify({ format: 'armctrl-program', version: 1, name: r.name, robotId: r.robotId, robotName: r.robotName, savedAt: new Date().toISOString(), src: r.src, pos: copyPos(r.pos) }, null, 2);
@@ -169,5 +222,5 @@
     return r;
   }
 
-  App.Programs = { list, get, put, remove, create, uniqueName, validate, search, toFile, fromFile, nameError, matcher };
+  App.Programs = { list, get, put, remove, create, uniqueName, validate, search, closure, callers, addSubs, toFile, fromFile, nameError, matcher };
 })();

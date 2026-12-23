@@ -114,8 +114,6 @@ tr.wrn td{background:var(--warn-l)}
 .view{position:relative;flex:1;min-height:0;min-width:0;background:linear-gradient(#F7F9FB,#E1E6EC);overflow:hidden}
 .view{container-type:size}
 @container (max-width:460px) or (max-height:260px){.hud{display:none}}
-.view[data-env=workshop]{background:linear-gradient(#DDD9D1 0,#EDEAE4 52%,#B9B4AA 100%)}
-.view[data-env=dark]{background:linear-gradient(#59636F,#2E353E)}
 .view canvas.gl,.view svg.overlay{position:absolute;left:0;top:0}
 .view svg.overlay{touch-action:none;user-select:none}
 .hud{position:absolute;left:10px;top:10px;background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:3px;padding:8px 12px;font-size:13px;min-width:180px;z-index:2;pointer-events:none}

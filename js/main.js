@@ -33,14 +33,14 @@
     let rb, s;
     try {
       rb = App.Robot.create(App.Design.apply(base, p.lengths));
-      s = new App.Sim.Sim(rb, initialAxes(rb, p), p.payload || 0);
+      s = new App.Sim.Sim(rb, initialAxes(rb, p), p.payload || 0, { cell: p.cell, tools: p.tools, tool: p.tool });
       s.setControl(p.control || 'pid');
     } catch (e) { console.error(e); App.toast('The simulation could not be opened: ' + e.message, 'error', 8000); return false; }
     if (App.Replay.active) App.Replay.exit();
     detach();
     Object.assign(st, { rb, sim: s, project: JSON.parse(JSON.stringify(p)), sel: 0 });
     App.Shell.showWorkspace();
-    st.viewer.setRobot(rb); applyEnv();
+    st.viewer.setRobot(rb); st.viewer.setWorld(s.world); applyEnv();
     App.Control.loadProgram(p.program, !!p.demo);
     s.events.length = 0; s.log('EVENT', -1, `Simulation "${p.name}" opened (${rb.name})`);
     dirty = false;
@@ -61,7 +61,7 @@
       const payload = ch.payload != null ? ch.payload : old.payload;
       if (ch.lengths && JSON.stringify(ch.lengths) !== JSON.stringify(p.lengths || null)) {
         const rb = App.Robot.create(App.Design.apply(getDef(p.robotId), ch.lengths));
-        const s = new App.Sim.Sim(rb, axes, payload), cam = Object.assign({}, st.viewer.cam, { tgt: st.viewer.cam.tgt.slice() });
+        const s = new App.Sim.Sim(rb, axes, payload, { cell: p.cell, tools: p.tools, tool: old.world.toolNo }), cam = Object.assign({}, st.viewer.cam, { tgt: st.viewer.cam.tgt.slice() });
         if (App.Replay.active) App.Replay.exit();
         if (App.Control.runner.active()) App.Control.runner.abort('model changed');
         const prog = App.Control.getProgram();
@@ -71,10 +71,10 @@
           const q = clamp(old.q[k] * R2D, axes[k].minDeg, axes[k].maxDeg);
           s.q[k] = q / R2D; Object.assign(s.ax[k], { target: q, ref: q, refv: 0, mode: old.ax[k].mode, manOut: old.ax[k].manOut }); s.cfg[k].mode = old.ax[k].mode; s.cfg[k].sp = q;
         }
-        s.qPrev.set(s.q); s.bumplessIntegrators();
+        s.world.startTool = old.world.startTool; s.qPrev.set(s.q); s.bumplessIntegrators();
         s.events = old.events; s.alarms = old.alarms; s.alarmSeq = old.alarmSeq; s.estop = old.estop;
         p.lengths = ch.lengths.slice(); st.rb = rb; st.sim = s;
-        st.viewer.setRobot(rb); Object.assign(st.viewer.cam, cam); st.viewer.setPose(s.q); st.viewer.setSelected(st.sel);
+        st.viewer.setRobot(rb); st.viewer.setWorld(s.world); Object.assign(st.viewer.cam, cam); st.viewer.setPose(s.q); st.viewer.setSelected(st.sel);
         App.Control.loadProgram(prog, false);
         s.log('EVENT', -1, 'Arm geometry changed');
         App.emit('robot');
@@ -91,7 +91,30 @@
       return null;
     } catch (e) { console.error(e); return e.message; }
   }
-  function applyEnv() { $('#view').dataset.env = st.project ? st.project.env : 'studio'; }
+  function applyEnv() { $('#view').dataset.env = 'studio'; }
+
+  // ---------- workstation and tools ----------
+  // each returns an error text or null
+  function changeWorld(fn) {
+    if (!st.sim) return 'No simulation is open.';
+    if (App.Replay.active) App.Replay.exit();
+    let e; try { e = fn(st.sim, st.project); } catch (x) { console.error(x); e = x.message; }
+    if (e) return e;
+    st.viewer.setWorld(st.sim.world); st.viewer.setPose(st.sim.q);
+    App.emit('changed'); App.emit('live');
+    return null;
+  }
+  const setCell = cell => changeWorld((s, p) => {
+    const e = App.Cell.validate(cell) || s.setCell(App.Cell.clean(cell)); if (e) return e;
+    p.cell = App.Cell.clean(cell); s.log('EVENT', -1, `Workstation changed: ${p.cell.name}`); App.emit('cell');
+    return null;
+  });
+  const setTools = tools => changeWorld((s, p) => {
+    const e = App.Tools.validate(tools) || s.setTools(App.Tools.clean(tools)); if (e) return e;
+    p.tools = App.Tools.clean(tools); p.tool = s.world.startTool; // not the tool a program ended with
+    return null;
+  });
+  const setTool = n => changeWorld((s, p) => { const e = s.setTool(n); if (!e) p.tool = s.world.toolNo; return e; });
 
   // ---------- saving ----------
   function thumb() {
@@ -125,7 +148,7 @@
     const ok = await App.Shell.modal('Save as', `<div class="frow"><span>Name</span><input type="text" id="saName" maxlength="60" value="${esc(st.project.name + ' (copy)')}"></div><div class="msg err" id="saMsg"></div>`,
       [{ label: 'Cancel', value: false }, { label: 'Save', value: true, pri: true, check: async () => { name = $('#saName').value.trim(); if (!name) $('#saMsg').textContent = 'Enter a name.'; return !!name; } }]);
     if (!ok) return false;
-    const now = new Date().toISOString(), fresh = App.Projects.create({ name, robotId: st.project.robotId, robotName: st.rb.name, env: st.project.env, payload: st.sim.payload, speedPct: st.project.speedPct, demo: st.project.demo });
+    const now = new Date().toISOString(), fresh = App.Projects.create({ name, robotId: st.project.robotId, robotName: st.rb.name, env: 'studio', payload: st.sim.payload, speedPct: st.project.speedPct, demo: st.project.demo });
     return store(Object.assign(record(), { id: fresh.id, name, createdAt: now }));
   }
   async function confirmLeave() {
@@ -144,7 +167,7 @@
     App.emit('robot'); App.emit('project'); App.Shell.showStart();
     return true;
   }
-  App.Session = { open, save, saveAs, close, confirmLeave, apply, applyEnv, getDef, robots, refreshRobots, get dirty() { return dirty; } };
+  App.Session = { open, save, saveAs, close, confirmLeave, apply, applyEnv, setCell, setTools, setTool, getDef, robots, refreshRobots, get dirty() { return dirty; } };
 
   // ---------- main loop ----------
   let last = performance.now(), lastLive = 0, moved = false; const rt = { real: 0, sim: 0 };
@@ -182,7 +205,7 @@
   async function start() {
     App.on('changed', () => { if (st.project) setDirty(true); });
     App.Shell.init(); App.Trend.build($('#pTrend')); App.Tuning.build($('#pTuning')); App.Alarms.build($('#pAlarms'));
-    App.Tree.build($('#pTree'), $('#pRun')); App.Control.build($('#pControl')); App.Start.build($('#start'));
+    App.Tree.build($('#pTree'), $('#pRun')); App.Move.build($('#pMove')); App.Control.build($('#pControl')); App.Start.build($('#start'));
     App.Editor.build($('#pCode'), { host: App.ProgHost, standalone: false });
     try { st.viewer = new App.Viewer($('#view')); st.viewer.onSelect = k => App.Shell.select(k); }
     catch (e) { document.body.innerHTML = `<p style="padding:40px">The 3D view cannot start: ${esc(e.message)} ArmCtrl needs WebGL. Turn on hardware acceleration or use another browser.</p>`; throw e; }

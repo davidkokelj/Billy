@@ -213,5 +213,50 @@
     return { mn, mx };
   }
 
-  App.Geom = { newMesh, arc, rprof, lathe, hull, circles, extrude, box, sphere, finalize, transform, computeNormals, massProps, inertiaFrom, bounds };
+  // ---------- shapes from a few primitives (workstation objects and tools); units mm ----------
+  // { box:[cx,cy,cz], size:[x,y,z], col, f? } or { cyl:[ox,oy,oz], axis, len, r, r1?, col, f? }
+  // only:'solid' = collision shape without a picture, only:'look' = picture without a collision shape; move: see App.Tools
+  const RIM = 24;
+  function primMesh(m, p) {
+    if (p.box) {
+      const s = p.size, f = Math.min(p.f || 0, Math.min(...s) * 0.4);
+      if (!(f > 0)) { box(m, p.box, s); return; }
+      const x = s[0] / 2, y = s[1] / 2;
+      extrude(m, p.box, [1, 0, 0], [0, 1, 0], [0, 0, 1], [[-x, -y], [x, -y], [x, y], [-x, y]], -s[2] / 2, s[2] / 2, f);
+      return;
+    }
+    const r1 = p.r1 == null ? p.r : p.r1, f = Math.min(p.f || 0, p.len * 0.4, p.r * 0.4, r1 * 0.4);
+    if (f > 0) lathe(m, p.cyl, p.axis, rprof(0, p.len, p.r, r1, f), p.r > 8 ? 36 : 16);
+    else {
+      const flat = (P, n) => { const b = m.v.length; lathe(m, p.cyl, p.axis, P, p.r > 8 ? 36 : 16); if (n) for (let i = b; i < m.n.length; i++) m.n[i] = n; }, a = V.nrm(p.axis);
+      flat([[0, p.r], [p.len, r1]]); flat([[0, 0], [0, p.r]], V.mul(a, -1)); flat([[p.len, r1], [p.len, 0]], a);
+    }
+  }
+  // corner points [m] of one primitive
+  function primPoints(p) {
+    const out = [];
+    if (p.box) { for (const i of [-1, 1]) for (const j of [-1, 1]) for (const k of [-1, 1]) out.push([p.box[0] + i * p.size[0] / 2, p.box[1] + j * p.size[1] / 2, p.box[2] + k * p.size[2] / 2]); }
+    else {
+      const a = V.nrm(p.axis), u = V.nrm(Math.abs(a[2]) < 0.9 ? V.cross(a, [0, 0, 1]) : V.cross(a, [1, 0, 0])), w = V.cross(a, u);
+      for (const [t, r] of [[0, p.r], [p.len, p.r1 == null ? p.r : p.r1]]) for (let i = 0; i < RIM; i++) {
+        const c = Math.cos(2 * Math.PI * i / RIM) * r, s = Math.sin(2 * Math.PI * i / RIM) * r;
+        out.push(V.add(p.cyl, V.add(V.mul(a, t), V.add(V.mul(u, c), V.mul(w, s)))));
+      }
+    }
+    return out.map(q => q.map(x => x / 1000));
+  }
+  // one triangle list per colour (and moving group); colours: name -> { a:[r,g,b] linear, ks, sh }
+  function primVisuals(list, colours) {
+    const by = new Map();
+    for (const p of list) {
+      if (p.only === 'solid') continue;
+      const k = p.col + '|' + (p.move || 0);
+      if (!by.has(k)) by.set(k, { col: colours[p.col], move: p.move || 0, m: newMesh() });
+      primMesh(by.get(k).m, p);
+    }
+    return Array.from(by.values(), g => { const f = finalize(g.m, 0.001); return { pos: f.pos, nrm: f.nrm, color: g.col.a.slice(), ks: g.col.ks, sh: g.col.sh, move: g.move }; });
+  }
+  const primSolids = list => list.filter(p => p.only !== 'look').map(p => ({ pts: primPoints(p), move: p.move || 0 }));
+
+  App.Geom = { newMesh, arc, rprof, lathe, hull, circles, extrude, box, sphere, finalize, transform, computeNormals, massProps, inertiaFrom, bounds, primVisuals, primSolids };
 })();

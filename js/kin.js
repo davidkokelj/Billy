@@ -4,10 +4,10 @@
 (function () {
   const { V, M } = App, RB = App.Robot;
 
-  // TCP pose for joint angles q [rad]: { p: [m], R: 3x3 row-major, T: all body transforms }
+  // TCP pose for joint angles q [rad]: { p: [m], R: 3x3 row-major (axes of the tool frame), T: all body transforms }
   function tcp(rb, q) {
     const T = RB.fk(rb, q), Tt = T[rb.tcp.body];
-    return { p: App.Tf.apply(Tt, rb.tcp.point), R: Tt.R.slice(), T };
+    return { p: App.Tf.apply(Tt, rb.tcp.point), R: M.mul(Tt.R, rb.tcp.R), T };
   }
   // movable joints that move the TCP
   function chainMask(rb) {

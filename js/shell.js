@@ -17,7 +17,7 @@
 
   // ---------- windows ----------
   const WIN = {
-    left: { tabs: [['tree', 'Model tree', 'tree'], ['run', 'Simulation run', 'run']], size: 330, min: 260, w: 340, h: 620 },
+    left: { tabs: [['tree', 'Model tree', 'tree'], ['move', 'Move', 'teach'], ['run', 'Simulation run', 'run']], size: 330, min: 260, w: 340, h: 620 },
     right: { tabs: [['control', 'Simulation control', 'play']], size: 380, min: 310, w: 400, h: 680 },
     code: { tabs: [['code', 'Programming', 'program']], size: 640, min: 440, w: 820, h: 620 },
     bottom: { tabs: [['trend', 'Trend', 'chart'], ['tuning', 'Tuning', 'stepresp'], ['alarms', 'Alarms', 'alarm']], size: 340, min: 160, w: 800, h: 360 },
@@ -35,7 +35,7 @@
         size: num(s.size, d.size), x: num(s.x, floatX(id)), y: num(s.y, 160), w: num(s.w, d.w), h: num(s.h, d.h) };
       const el = wEl(id), head = document.createElement('div');
       head.className = 'whead';
-      head.innerHTML = `<div class="wtabs">${d.tabs.map(t => `<button class="wtab" data-tab="${t[0]}">${icon(t[2])}<span>${esc(t[1])}</span></button>`).join('')}</div>
+      head.innerHTML = `<div class="wtabs">${d.tabs.map(t => `<button class="wtab" data-tab="${t[0]}" title="${esc(t[1])}">${icon(t[2])}<span>${esc(t[1])}</span></button>`).join('')}</div>
         ${id === 'code' ? `<button class="wb txt" data-w="pop" title="Open the programming window separately, for example on a second monitor">${icon('float')}<span>Separate window</span></button>` : ''}
         <button class="wb" data-w="float" title="Float / dock">${icon('float')}</button><button class="wb" data-w="hide" title="Minimise">${icon('hide')}</button>`;
       el.prepend(head);
@@ -136,20 +136,25 @@
     if (App.Editor.flush) await App.Editor.flush();
     const id = App.Editor.current ? App.Editor.current() : null;
     const w = window.open('programming.html' + (id ? '?id=' + encodeURIComponent(id) : ''), 'armctrl-programming', `popup,width=${Math.min(1280, screen.availWidth)},height=${Math.min(860, screen.availHeight)}`);
-    if (!w) { App.toast('The browser blocked the new window. Allow pop-up windows for this page and try again.', 'warn', 7000); return; }
-    w.focus(); hideWindow('code'); layout();
+    if (!w && !/Electron/.test(navigator.userAgent)) { App.toast('The browser blocked the new window. Allow pop-up windows for this page and try again.', 'warn', 7000); return; }
+    if (w) w.focus(); // the desktop program answers null when it brings a window to the front that was open already
+    hideWindow('code'); layout();
   }
   const tabVisible = (id, tab) => open() && lay[id].shown && lay[id].tab === tab;
   function resetLayout() { made = []; Object.entries(WIN).forEach(([id, d]) => { lay[id] = { shown: !HIDDEN.includes(id), floating: false, tab: d.tabs[0][0], size: d.size, x: floatX(id), y: 160, w: d.w, h: d.h }; }); layout(); }
 
   // ---------- top bar ----------
   const C = () => App.Control, S = () => App.Session;
-  const ENV = [['studio', 'Studio'], ['workshop', 'Workshop'], ['dark', 'Dark']];
+  // the workstation is only edited in its own window
+  async function editWorkstation() {
+    if (!(await requireEng()) || !open()) return;
+    if (!App.Cells || !App.Cells.edit) { App.toast('The workstation window is not available.', 'error'); return; }
+    App.Cells.edit({ mode: 'sim' });
+  }
   const MENUS = {
-    view: () => [{ head: 'Environment' }]
-      .concat(ENV.map(([k, l]) => ({ label: l, on: st().project.env === k, radio: true, act: () => { st().project.env = k; S().applyEnv(); App.emit('changed'); } })))
-      .concat([{ sep: true }, { label: 'Position readout', on: !$('#hud').hidden, act: () => { $('#hud').hidden = !$('#hud').hidden; ls.set('hud', !$('#hud').hidden); live(); } },
-        { label: 'Reset window layout', act: resetLayout }]),
+    view: () => [{ label: 'Workstation…', title: 'Change the objects and frames around the robot. This is done in its own window, not in the simulation view', act: editWorkstation }, { sep: true },
+      { label: 'Position readout', on: !$('#hud').hidden, act: () => { $('#hud').hidden = !$('#hud').hidden; ls.set('hud', !$('#hud').hidden); live(); } },
+      { label: 'Reset window layout', act: resetLayout }],
     help: () => [{ label: 'Keyboard and mouse', act: shortcutsHelp }, { label: 'Self-test', act: runSelfTest }, { label: 'Change engineer password', act: App.Auth.changePassword }, { sep: true }, { label: 'About ArmCtrl', act: about }],
   };
   let menu = null; // { id, btn, items }
@@ -159,7 +164,7 @@
     const items = MENUS[id](), el = $('#menu'), r = btn.getBoundingClientRect();
     menu = { id, btn, items };
     el.innerHTML = items.map((i, n) => (i.sep ? '<hr>' : i.head ? `<div class="mh">${esc(i.head)}</div>`
-      : `<button role="${i.on == null ? 'menuitem' : i.radio ? 'menuitemradio' : 'menuitemcheckbox'}"${i.on == null ? '' : ` aria-checked="${!!i.on}"`} data-n="${n}"><span class="mk">${i.on ? icon('check') : ''}</span>${esc(i.label)}</button>`)).join('');
+      : `<button role="${i.on == null ? 'menuitem' : i.radio ? 'menuitemradio' : 'menuitemcheckbox'}"${i.on == null ? '' : ` aria-checked="${!!i.on}"`} data-n="${n}"${i.title ? ` title="${esc(i.title)}"` : ''}><span class="mk">${i.on ? icon('check') : ''}</span>${esc(i.label)}</button>`)).join('');
     el.style.left = r.left + 'px'; el.style.top = r.bottom + 'px'; el.hidden = false;
     btn.classList.add('on'); btn.setAttribute('aria-expanded', 'true');
     if (focus) $('button', el).focus();
@@ -199,29 +204,43 @@
   }
   function live() {
     const s = sim(); if (!s) return;
-    const state = s.estop ? 'E-STOP' : App.Replay.active ? 'Replay' : s.ext ? 'Program running' : s.running ? 'Running' : 'Stopped';
+    const state = s.estop ? 'E-STOP' : App.Replay.active ? 'Replay' : App.Jog.active(s) ? 'Moving by hand' : s.ext ? 'Program running' : s.running ? 'Running' : 'Stopped';
     setText('#sState', state); const c = 'dot' + (s.estop ? ' est' : s.running ? ' run' : ''); if ($('#sDot').className !== c) $('#sDot').className = c;
     setText('#sTime', 't = ' + App.fmtTime(s.t));
     const n = s.activeAlarms(), un = s.alarms.filter(a => !a.acked).length;
     setText('#sAlm', un ? `${un} unacknowledged alarm${un > 1 ? 's' : ''}` : n ? `${n} active` : 'No alarms');
     $('#sAlm').classList.toggle('al', un > 0);
     setText('#bEstopT', s.estop ? 'RELEASE' : 'E-STOP'); $('#bEstop').classList.toggle('active', !!s.estop);
-    const tag = App.Replay.active ? 'REPLAY' : s.ext ? 'PROGRAM' : ''; setText('#hudMode', tag);
+    const tag = App.Replay.active ? 'REPLAY' : s.ext && !App.Jog.active(s) ? 'PROGRAM' : ''; setText('#hudMode', tag);
     if (!$('#hud').hidden) {
       const T = viewer().T, q = viewer().q;
       s.rb.joints.forEach((_, k) => { const e = $('#hj' + k); if (!e) return; const t = App.fmtSigned(q[k] * App.R2D, 1) + '°'; if (e.lastChild.textContent !== t) e.lastChild.textContent = t; const cl = (k === st().sel ? 'on' : '') + (s.axisAlarm(k) ? ' al' : ''); if (e.className !== cl) e.className = cl; });
-      if (T) setText('#hTcp', App.Tf.apply(T[s.rb.tcp.body], s.rb.tcp.point).map(x => App.fmt(x * 1000, 1)).join('  '));
+      if (T) hudPoint(s, q);
     }
   }
-  function buildHud() { const s = sim(); if (s) $('#hud').innerHTML = `<b>Joint angle</b><div>${s.rb.joints.map((_, k) => `<div id="hj${k}"><span>J${k + 1}</span><span></span></div>`).join('')}</div><b style="margin-top:6px">Tool point [mm]</b><div id="hTcp"></div>`; }
+  // tool point in the frame that is selected in the Move tab
+  function hudPoint(s, q) {
+    if (!$('#hpT')) return;
+    const M = App.Move, ref = M.frame || 'BASE', P = App.Jog.pose(s, ref, q) || App.Jog.pose(s, 'BASE', q), n = (s.world && s.world.toolNo) || 0;
+    setText('#hpT', 'Tool point in ' + (M.frameName ? M.frameName(ref) : 'Base'));
+    P.p.concat(P.r).forEach((v, i) => setText('#hp' + i, App.fmt(v, 1).replace('-', '−')));
+    setText('#hpN', M.toolName ? M.toolName(s, n) + (n && !s.world.tools[n - 1].set ? ' (TCP not set)' : '') : '');
+  }
+  function buildHud() {
+    const s = sim(); if (!s) return;
+    $('#hud').innerHTML = `<b>Joint angle</b><div>${s.rb.joints.map((_, k) => `<div id="hj${k}"><span>J${k + 1}</span><span></span></div>`).join('')}</div>
+      <b id="hpT" style="margin-top:6px"></b><div id="hTcp">${[0, 1, 2].map(i => `<div><span>${'XYZ'[i]}</span><span id="hp${i}"></span><span>R${'XYZ'[i]}</span><span id="hp${i + 3}"></span></div>`).join('')}</div><span id="hpN"></span>`;
+  }
 
   // ---------- help ----------
   function shortcutsHelp() {
     info('Keyboard and mouse', `<table><tbody>${[['F5 / Shift+F5', 'Start / stop the simulation'], ['F9', 'Run the robot program'], ['Ctrl+P', 'Programming: find and open a program'], ['Ctrl+S / Ctrl+Shift+S', 'Save / save as'], ['Ctrl+N / Ctrl+O', 'New simulation / open (start screen)'], ['F6 / Home', 'Fit the robot / home view'],
+      ['Space / Enter on − or +', 'Move tab: moves as long as the key is held, or one step'], ['Esc in the Move tab', 'Stop the motion'],
+      ['Configuration (Move tab)', 'Other arm postures that reach the same tool point'], ['Red area on the arm', 'A joint has reached its limit, or this is where a collision was met'],
       ['Click a link', 'Select it in the model tree'], ['Middle drag, wheel', 'Pan, zoom'], ['Shift + middle drag', 'Orbit (or use the Orbit tool or the view cube)'], ['Drag or double-click a divider', 'Resize a window / restore its size']].map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join('')}</tbody></table>`);
   }
   function about() {
-    info('About ArmCtrl', `<p><b>ArmCtrl ${esc(App.VERSION)}</b>: simulator for 6-axis robot arms.</p><p>Controllers at 1 kHz (PID or industrial cascade), rigid-body dynamics at 2 kHz, collision protection, robot programs with MOVJ, MOVL and MOVC, URDF import.</p><p class="hint">The library robots use approximate geometry and masses. They are not manufacturer data and are not affiliated with the manufacturers.</p>`);
+    info('About ArmCtrl', `<p><b>ArmCtrl ${esc(App.VERSION)}</b>: simulator for 6-axis robot arms.</p><p>Workstations with obstacles, movable parts and user frames. Gripper and welding torch with their own tool centre point. Moving by hand along the axes of the base, the tool or a user frame.</p><p>Robot programs with MOVJ, MOVL, MOVC and IMOV, tools, frames, shifts, counters, jumps and calls of other programs. Controllers at 1 kHz (PID or industrial cascade), rigid-body dynamics at 2 kHz, collision protection, URDF import.</p><p class="hint">The library robots use approximate geometry and masses. They are not manufacturer data and are not affiliated with the manufacturers.</p>`);
   }
   async function runSelfTest() {
     if (!App.runSelfTest) {
@@ -261,8 +280,8 @@
     document.addEventListener('keydown', keys);
     App.on('project', refreshTitle); App.on('user', refreshTitle);
     App.on('robot', () => { buildHud(); refreshTitle(); live(); });
-    App.on('live', live);
+    App.on('live', live); App.on('move', live); App.on('tool', live);
     refreshTitle();
   }
-  App.Shell = { init, modal, closeModal, confirm, isEng, requireEng, select, showStart, showWorkspace, openWindow, openProgramming, popOut, tabVisible };
+  App.Shell = { init, modal, closeModal, confirm, isEng, requireEng, select, showStart, showWorkspace, openWindow, openProgramming, popOut, tabVisible, editWorkstation };
 })();
