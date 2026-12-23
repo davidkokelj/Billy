@@ -100,7 +100,10 @@ figure img{width:100%}
 footer{background:var(--panel);border-top:1px solid var(--line);font-size:16px;padding:26px 0}
 footer .wrap{display:flex;flex-wrap:wrap;gap:12px 48px;justify-content:space-between}
 footer p{max-width:44em;color:#4A5563}
-footer a{color:var(--accent-d);text-underline-offset:3px}
+.out{display:flex;flex-wrap:wrap;gap:8px 28px}
+.out a{display:inline-flex;align-items:center;gap:10px;min-height:44px;color:var(--text);font-weight:600;text-decoration:none}
+.out a:hover{color:var(--accent-d);text-decoration:underline;text-underline-offset:4px}
+.out svg{width:28px;height:28px;fill:currentColor;flex:none}
 
 @media (max-width:960px){
   .bar nav{display:none}

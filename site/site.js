@@ -30,7 +30,7 @@
     k10: 'Potrebujete', v10: 'Računalnik s sodobnim brskalnikom ali 64-bitni Windows 10 oziroma 11. Program je v angleščini.',
     endH: 'Začnite s pripravljeno simulacijo', endP: 'Vse simulacije s te strani so vključene. Odprite eno, pritisnite Run in jo nato spremenite.',
     note: 'Windows lahko ob prvem zagonu pokaže opozorilo, ker program ni podpisan. Različice v brskalniku ni treba namestiti.',
-    legal: 'Modeli robotov so približki po javnih podatkih. ArmCtrl ni povezan s podjetji FANUC, ABB, Universal Robots ali KUKA.', source: 'Izvorna koda na GitHubu',
+    legal: 'Modeli robotov so približki po javnih podatkih. ArmCtrl ni povezan s podjetji FANUC, ABB, Universal Robots ali KUKA.', source: 'Izvorna koda',
     pause: 'Ustavi posnetek', play: 'Predvajaj posnetek', from: n => `kliče ga ${n}`,
     pick: 'Roka FANUC vzame tri kose z mize in jih spusti v zaboj.', pallet: 'Roka KUKA jemlje škatle s tekočega traku in jih zlaga na paleto.',
     weld: 'Roka ABB zvari raven šiv, nato pa čezenj še valovitega.', shapes: 'Roka UR5e v zrak riše zasukane kvadrate in krožno spiralo.',
