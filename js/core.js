@@ -5,7 +5,7 @@
   const D = Math.PI / 180;
   App.D = D;
   App.R2D = 180 / Math.PI;
-  App.VERSION = '1.0.0';
+  App.VERSION = '1.1.0';
   App.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   // ---------- 3-vectors ----------
@@ -55,6 +55,20 @@
     make: (R, t) => ({ R, t }),
     compose: (A, B) => ({ R: App.M.mul(A.R, B.R), t: App.V.add(App.M.mv(A.R, B.t), A.t) }),
     apply: (T, p) => App.V.add(App.M.mv(T.R, p), T.t),
+  };
+
+  // linear system A x = b (n x n, row major) by Gauss elimination with scaling; null when singular
+  App.solve = (A, b, n) => {
+    const s = Array.from({ length: n }, (_, i) => Math.sqrt(A[i * n + i])), m = [];
+    if (s.some(x => !(x > 0))) return null;
+    for (let i = 0; i < n; i++) { m.push([]); for (let j = 0; j < n; j++) m[i].push(A[i * n + j] / (s[i] * s[j])); m[i].push(b[i] / s[i]); }
+    for (let c = 0; c < n; c++) {
+      let p = c; for (let i = c + 1; i < n; i++) if (Math.abs(m[i][c]) > Math.abs(m[p][c])) p = i;
+      if (Math.abs(m[p][c]) < 1e-10) return null;
+      [m[c], m[p]] = [m[p], m[c]];
+      for (let i = 0; i < n; i++) if (i !== c) { const f = m[i][c] / m[c][c]; for (let j = c; j <= n; j++) m[i][j] -= f * m[c][j]; }
+    }
+    return m.map((r, i) => r[n] / r[i] / s[i]);
   };
 
   // ---------- events ----------
@@ -108,8 +122,9 @@
   App.$ = (s, r = document) => r.querySelector(s);
   App.$$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   App.esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  App.fmt = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '—');
-  App.fmtSigned = (v, d = 1) => (Number.isFinite(v) ? (v < 0 ? '−' : '+') + Math.abs(v).toFixed(d) : '—');
+  App.fmt = (v, d = 1) => { if (!Number.isFinite(v)) return '—'; const t = v.toFixed(d); return Number(t) === 0 ? t.replace('-', '') : t; };
+  // zero has no sign, so that a value at rest doesn't flicker between +0.0 and −0.0
+  App.fmtSigned = (v, d = 1) => { if (!Number.isFinite(v)) return '—'; const t = Math.abs(v).toFixed(d); return (Number(t) === 0 ? '' : v < 0 ? '−' : '+') + t; };
   App.fmtTime = s => {
     const ms = Math.floor((s % 1) * 10), tot = Math.floor(s);
     const h = Math.floor(tot / 3600), m = Math.floor((tot % 3600) / 60), sec = tot % 60;

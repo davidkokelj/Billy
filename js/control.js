@@ -1,301 +1,320 @@
-// Right window: simulation control, robot program editor, teaching, positions and jogging.
+// Right window: simulation, program (choose and run) and moving the axes. Also the program host for the editor.
 'use strict';
 (function () {
-  const { esc, fmt, R2D, D } = App, PR = App.Program;
-  const LH = 18, PAD = 4;                    // editor line height and top padding [px], same values in control.css
+  const { esc, fmt, R2D, D, clamp } = App, PR = App.Program;
   const SCALES = [0.1, 0.25, 0.5, 1, 2, 5], INCS = [0.1, 1, 5, 10];
-  const NAME_RE = /^[A-Z0-9_-]{1,16}$/;
-  const EMPTY_SRC = "' New program\nEND\n";
+  const GOTO_BUSY = 'A program is running. Stop it before moving the robot by hand.';
   const runner = new PR.Runner();
   const ui = {
-    el: null, prog: null, parsed: null, scale: 1, inc: 1, open: new Set(), lines: 0, lastLine: -1, lastRefuse: 0,
-    speed: { MOVJ: '25.00', MOVL: '100.0', MOVC: '100.0' },
+    el: null, scale: 1, inc: 1, lastRefuse: 0,
+    prog: null, parsed: null, src: [], inLib: null, pending: false, list: [], listSeq: 0, optHtml: '',
+    rows: [], slide: null, slideT: 0,
   };
   const sim = () => App.state && App.state.sim;
-  const isEng = () => !!(App.Shell && App.Shell.isEng());
   const $c = id => App.$('#ct-' + id, ui.el);
   const round3 = x => +x.toFixed(3);
+  const degText = v => fmt(v, 1).replace('-', '−') + '°';
+  const num = t => { const s = String(t).trim().replace(',', '.').replace('−', '-'); return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN; };
 
   // DOM writes only when something changed
   const setText = (n, t) => { if (n.textContent !== t) n.textContent = t; };
   const setClass = (n, c) => { if (n.className !== c) n.className = c; };
   const setDis = (n, d) => { if (n.disabled !== !!d) n.disabled = !!d; };
-  const setHidden = (n, h) => { if (n.hidden !== !!h) n.hidden = !!h; };
+  const setTitle = (n, t) => { if (n.title !== t) n.title = t; };
 
-  // ---------- program data ----------
-  function makeProg(name, src, pos) {
-    const s = sim();
-    return { format: 'armctrl-program', version: 1, name, robotId: s ? s.rb.id : null, src: String(src).replace(/\r\n?/g, '\n'), pos };
-  }
-  function copyPos(pos) {
-    const out = {};
-    Object.keys(pos).forEach(k => { out[k] = Array.from(pos[k]); });
-    return out;
-  }
+  // ==================== program data ====================
+  const validId = id => typeof id === 'string' && /^[A-Za-z0-9_.-]{1,100}$/.test(id);
   function validProg(p, n) {
     if (!p || typeof p.src !== 'string' || !p.pos || typeof p.pos !== 'object') return false;
     return Object.entries(p.pos).every(([k, v]) => PR.PNAME.test(k) && Array.isArray(v) && v.length === n && v.every(Number.isFinite));
   }
-  // demo program for the current robot: positions by inverse kinematics around the home pose
-  function sampleProgram(s) {
-    const rb = s.rb, K = App.Kin, home = Array.from(rb.home, x => round3(x * R2D)), pos = { P001: home };
-    const H = K.tcp(rb, rb.home), sc = Math.min(1, rb.reach / 0.6);
-    const lo = s.cfg.map(c => c.minDeg * D), hi = s.cfg.map(c => c.maxDeg * D);
-    const pt = (dx, dy, dz) => {
-      const r = K.ik(rb, { p: App.V.add(H.p, [dx * sc, dy * sc, dz * sc]), R: H.R }, rb.home, { lo, hi });
-      return r.ok ? Array.from(r.q, x => round3(x * R2D)) : null;
-    };
-    const ok = (kind, from, to, v, via) => !PR.plan(s, kind, from, to, v, via).error;
-    const a = pt(0, -0.1, -0.08), b = pt(0, 0.1, -0.08), c = pt(-0.1, 0, -0.08);
-    let src = `' Demo program for ${String(rb.name).replace(/[\r\n]+/g, ' ')}\n' P001 = home position\n*START\nMOVJ P001 VJ=25.00\n`;
-    if (a && b && c) {
-      Object.assign(pos, { P002: a, P003: b, P004: c });
-      src += ok('MOVL', home, a, 150) ? 'MOVL P002 V=150.0\n' : 'MOVJ P002 VJ=25.00\n';
-      src += ok('MOVL', a, b, 120) && ok('MOVC', b, a, 120, c)
-        ? "' semicircle: start P003, middle P004, end P002\nMOVC P003 V=120.0\nMOVC P004 V=120.0\nMOVC P002 V=120.0\n"
-        : 'MOVJ P003 VJ=25.00\nMOVJ P004 VJ=25.00\n';
-    } else {
-      pos.P002 = home.map((x, k) => (k < 3 ? round3(App.clamp(x + 20, s.cfg[k].minDeg, s.cfg[k].maxDeg)) : x));
-      src += 'MOVJ P002 VJ=25.00\n';
-    }
-    src += 'TIMER T=0.50\nMOVJ P001 VJ=50.00\nEND\n';
-    return makeProg('DEMO', src, pos);
+  function copyPos(pos) {
+    const out = {};
+    Object.keys(pos).sort().forEach(k => { out[k] = Array.from(pos[k]); });
+    return out;
   }
+  // a name that the library accepts
+  const cleanName = t => String(t == null ? '' : t).replace(/[^A-Za-z0-9 _.-]+/g, ' ').replace(/\s+/g, ' ').replace(/^[^A-Za-z0-9]+/, '').slice(0, 40).trim() || 'Program';
+  const demoName = s => cleanName('Demo ' + cleanName(s.rb.name));
+  const makeProg = (s, id, name, src, pos) => ({ id, name, robotId: s.rb.id, src: String(src).replace(/\r\n?/g, '\n'), pos: copyPos(pos) });
+  const sameText = (a, b) => a.src === b.src && JSON.stringify(copyPos(a.pos)) === JSON.stringify(copyPos(b.pos));
+  const newRecord = (s, name, src, pos) => App.Programs.create({ name, robotId: s.rb.id, robotName: s.rb.name, src, pos });
+
+  // demo program for the current robot: positions by inverse kinematics around the home pose.
+  // Only motions that can be planned (reachable, no collision) are used.
+  function sampleProgram(s) {
+    const rb = s.rb, K = App.Kin, H = K.tcp(rb, rb.home), size = Math.min(1, rb.reach / 0.6);
+    const home = Array.from(rb.home, (x, k) => round3(clamp(x * R2D, s.cfg[k].minDeg, s.cfg[k].maxDeg)));
+    const lo = s.cfg.map(c => c.minDeg * D), hi = s.cfg.map(c => c.maxDeg * D), pos = { P001: home };
+    const ok = (kind, from, to, v, via) => !PR.plan(s, kind, from, to, v, via).error;
+    const point = (f, x, y, z) => {
+      const r = K.ik(rb, { p: App.V.add(H.p, [x * f, y * f, z * f]), R: H.R }, rb.home, { lo, hi });
+      return r.ok ? Array.from(r.q, a => round3(a * R2D)) : null;
+    };
+    let body = '';
+    for (const f of [1, 0.6, 0.3]) {
+      const a = point(f * size, 0, -0.1, -0.08), b = point(f * size, 0, 0.1, -0.08), c = point(f * size, -0.1, 0, -0.08);
+      if (!a || !b || !c) continue;
+      const first = ok('MOVL', home, a, 150) ? 'MOVL P002 V=150.0\n' : ok('MOVJ', home, a, 25) ? 'MOVJ P002 VJ=25.00\n' : '';
+      if (!first) continue;
+      if (ok('MOVL', a, b, 120) && ok('MOVC', b, a, 120, c) && ok('MOVJ', a, home, 50)) {
+        body = first + "' semicircle: start P003, middle P004, end P002\nMOVC P003 V=120.0\nMOVC P004 V=120.0\nMOVC P002 V=120.0\n";
+      } else if (ok('MOVJ', a, b, 25) && ok('MOVJ', b, c, 25) && ok('MOVJ', c, home, 50)) {
+        body = first + 'MOVJ P003 VJ=25.00\nMOVJ P004 VJ=25.00\n';
+      } else continue;
+      Object.assign(pos, { P002: a, P003: b, P004: c });
+      break;
+    }
+    if (!body) {
+      for (const d of [20, -20, 8, -8]) {
+        const q = home.map((x, k) => (k < 3 ? round3(clamp(x + d, s.cfg[k].minDeg, s.cfg[k].maxDeg)) : x));
+        if (!ok('MOVJ', home, q, 25) || !ok('MOVJ', q, home, 50)) continue;
+        pos.P002 = q; body = 'MOVJ P002 VJ=25.00\n';
+        break;
+      }
+    }
+    const src = `' Demo program for ${String(rb.name).replace(/[\r\n]+/g, ' ')}\n' P001 = home position\nMOVJ P001 VJ=25.00\n${body}TIMER T=0.50\nMOVJ P001 VJ=50.00\nEND\n`;
+    return newRecord(s, demoName(s), src, pos);
+  }
+
+  // ==================== loading and library ====================
+  function setProg(p) {
+    ui.prog = p; ui.pending = false;
+    ui.parsed = p ? PR.parse(p.src, p.pos) : null;
+    ui.src = p ? p.src.split('\n') : [];
+    runner.setProgram(p);
+  }
+  // called by the session when a robot was built; program: snapshot of the project, or null
   function loadProgram(program, demo) {
     const s = sim();
     if (!s) return;
-    s.timeScale = ui.scale;
-    if (program && validProg(program, s.n)) {
-      const nm = String(program.name || '').trim().toUpperCase();
-      ui.prog = makeProg(NAME_RE.test(nm) ? nm : 'JOB1', program.src, copyPos(program.pos));
-    } else {
-      if (program) App.toast('The stored program is damaged and was replaced by an empty one.', 'error', 7000);
-      ui.prog = !program && demo ? sampleProgram(s) : makeProg('JOB1', EMPTY_SRC, {});
-    }
+    s.timeScale = ui.scale; cache.sim = null; ui.slide = null;
+    let p = null, isDemo = false, isNew = false;
+    try {
+      if (program && validProg(program, s.n)) {
+        const name = cleanName(program.name);
+        isNew = !validId(program.id);
+        p = makeProg(s, isNew ? newRecord(s, name, program.src, program.pos).id : program.id, name, program.src, program.pos);
+      } else if (program) App.toast('The stored program is damaged and was not loaded.', 'error', 7000);
+      else if (demo) { const r = sampleProgram(s); isDemo = true; p = makeProg(s, r.id, r.name, r.src, r.pos); }
+    } catch (e) { console.error(e); App.toast('The program could not be loaded: ' + e.message, 'error', 7000); }
+    ui.inLib = null;
     runner.stopReq = false;
     runner.attach(s);
-    runner.setProgram(ui.prog);
+    setProg(p);
     render();
+    refreshList();
+    if (p) syncLibrary(s, p, isDemo, isNew);
   }
   function getProgram() {
     const p = ui.prog;
-    return p ? { name: p.name, src: p.src, pos: copyPos(p.pos) } : null;
+    return p ? { id: p.id, name: p.name, src: p.src, pos: copyPos(p.pos) } : null;
   }
-  // after any change of name, text or positions
-  function touched() { runner.setProgram(ui.prog); App.emit('changed'); }
+  // the library is the master: use its version of the program, or store the snapshot there
+  async function syncLibrary(s, p, isDemo, isNew) {
+    const L = App.Programs, still = () => sim() === s && ui.prog === p;
+    try {
+      const list = await L.list();
+      if (!still()) return;
+      let rec = list.find(r => r.id === p.id), moved = false;
+      if (rec && rec.robotId !== p.robotId) { rec = null; moved = true; p.id = newRecord(s, p.name, p.src, p.pos).id; }
+      const mine = list.filter(r => r.robotId === p.robotId);
+      if (!rec && isDemo) rec = mine.find(r => r.name.toLowerCase() === p.name.toLowerCase());
+      if (!rec && isNew) rec = mine.find(r => sameText(r, p)); // program of an older project, stored at an earlier opening
+      if (rec && validProg(rec, s.n)) { adopt(s, rec, !isDemo); return; }
+      const name = await L.uniqueName(p.name, p.robotId);
+      if (!still()) return;
+      const renamed = name !== p.name;
+      p.name = name;
+      await L.put(Object.assign(newRecord(s, name, p.src, p.pos), { id: p.id }));
+      if (!still()) return;
+      ui.inLib = true;
+      if (renamed || isNew || moved) App.emit('changed');
+    } catch (e) {
+      console.error(e);
+      if (!still()) return;
+      ui.inLib = false;
+      App.toast('The program could not be stored in the program library: ' + (e.message || e), 'warn', 7000);
+    }
+    renderList(); refresh();
+  }
+  // takes over a library record; postponed while the program runs
+  function adopt(s, rec, tell) {
+    ui.inLib = true;
+    if (runner.active()) { ui.pending = true; renderList(); return; }
+    const old = ui.prog, same = old && old.id === rec.id && old.name === rec.name && sameText(old, rec);
+    ui.pending = false;
+    if (!same) setProg(makeProg(s, rec.id, rec.name, rec.src, rec.pos));
+    renderList(); refresh();
+    if (!same && tell) App.emit('changed');
+  }
+  async function reload() {
+    const s = sim(), id = ui.prog && ui.prog.id;
+    ui.pending = false;
+    if (!s || !id) return;
+    try {
+      const rec = await App.Programs.get(id);
+      if (sim() !== s || !ui.prog || ui.prog.id !== id) return;
+      if (!rec) { ui.inLib = false; renderList(); refresh(); } else if (rec.robotId === s.rb.id && validProg(rec, s.n)) adopt(s, rec, true);
+    } catch (e) { console.error(e); }
+  }
+  // loads a program of the library; returns the error text or null
+  async function loadId(id) {
+    const s = sim();
+    if (!s) return 'No simulation is open.';
+    if (!validId(id)) return 'The program is not in the library.';
+    const rec = await App.Programs.get(id);
+    if (!s || sim() !== s) return 'The simulation was closed in the meantime.';
+    if (!rec) return 'The program is not in the library.';
+    if (rec.robotId !== s.rb.id) return `The program belongs to the robot "${rec.robotName || rec.robotId}".`;
+    if (!validProg(rec, s.n)) return 'The program is damaged.';
+    if (runner.active()) return 'Stop the running program first.';
+    adopt(s, rec, true);
+    return null;
+  }
+  async function refreshList() {
+    const s = sim(), seq = ++ui.listSeq;
+    if (!s) { ui.list = []; renderList(); return; }
+    let list = [];
+    try { list = await App.Programs.list(); } catch (e) { console.error(e); }
+    if (seq !== ui.listSeq || sim() !== s) return;
+    ui.list = list.filter(r => r.robotId === s.rb.id).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    renderList();
+  }
+  function onPrograms(ev) {
+    if (!sim()) return;
+    refreshList();
+    if (!ev || !ui.prog || ev.id !== ui.prog.id) return;
+    if (ev.kind === 'remove') { ui.inLib = false; ui.pending = false; renderList(); refresh(); } else if (runner.active()) ui.pending = true;
+    else reload();
+  }
 
-  // ---------- view ----------
+  // ==================== collision-free range (shared with the tree and the tuning tool) ====================
+  // sim.safeRange takes some ms, so results are kept until the robot has moved
+  const cache = { sim: null, q: [], r: [] };
+  const fresh = s => cache.sim === s && cache.q.every((x, k) => Math.abs(x - s.q[k] * R2D) < 0.05);
+  function range(k) {
+    const s = sim();
+    if (!s || !(k >= 0 && k < s.n)) return null;
+    if (!fresh(s)) { cache.sim = s; cache.q = Array.from(s.q, x => x * R2D); cache.r = []; }
+    if (!cache.r[k]) cache.r[k] = s.safeRange(k);
+    return cache.r[k];
+  }
+  const peek = (s, k) => (fresh(s) ? cache.r[k] : null);
+  const testing = s => s.ax.some(a => a.step), tuning = s => s.tuning != null && s.tuning >= 0;
+  function atRest() {
+    const s = sim();
+    if (!s) return false;
+    if (!s.running) return true;
+    return !s.ext && !runner.active() && !testing(s) && !tuning(s)
+      && s.ax.every((a, k) => (a.mode === 'MAN' || Math.abs(a.ref - a.target) < 1e-6) && Math.abs(s.qd[k]) * R2D < 0.05);
+  }
+
+  // ==================== view ====================
   const runBtn = (id, icon, label, title, cls) => `<button id="ct-${id}" class="ct-rb ${cls || ''}" title="${title}">${App.icon(icon)}<span>${label}</span></button>`;
   function build(el) {
     ui.el = el;
     el.classList.add('ct-root');
     el.innerHTML = `
-      <div class="ct-sim">
-        <div class="ct-head"><b>Simulation</b><span class="ct-time" id="ct-time" title="Simulation time">00:00:00.0</span><span id="ct-badge" class="ct-badge">STOPPED</span></div>
-        <div class="ct-simbtns"><button id="ct-start" class="pri ct-start"></button><button id="ct-reset" class="ct-reset" title="Stop and return to the home position; clears the recording">${App.icon('reset')}<span>Reset</span></button></div>
-        <div class="ct-line"><span class="lbl">Speed</span><div class="seg ct-seg" id="ct-scale" role="group" aria-label="Simulation speed">${SCALES.map(v => `<button data-v="${v}" title="Simulation runs at ${v} times real time">${v}x</button>`).join('')}</div></div>
-      </div>
-      <div class="ct-scroll">
-        <div class="ct-prog">
-          <div class="ct-head"><b>Program</b><input id="ct-name" class="ct-name" maxlength="16" spellcheck="false" aria-label="Program name" title="Program name (A–Z, 0–9, _ and -)"></div>
-          <div class="ct-tools">
-            <button class="sm" id="ct-new" title="New empty program">New</button>
-            <button class="sm" id="ct-open" title="Open a program file">Open…</button>
-            <button class="sm" id="ct-save" title="Save the program as a separate file">Save as file…</button>
-            <button class="sm" id="ct-check" title="Check the syntax and plan every motion without moving the robot">Check</button>
-          </div>
-          <div class="ct-runbtns">
-            ${runBtn('run', 'play', 'Run', 'Run the program from the marked line', 'pri')}
-            ${runBtn('step', 'step', 'Step', 'Execute one instruction')}
-            ${runBtn('hold', 'pause', 'Hold', 'Decelerate and pause; Run continues')}
-            ${runBtn('stop', 'stop', 'Stop', 'Stop the program (the simulation keeps running)')}
-            ${runBtn('top', 'top', 'To line 1', 'Set the program pointer to the first line')}
-          </div>
-          <div class="ct-line"><span class="lbl">Cycle</span><div class="seg ct-seg" id="ct-cycle" role="group" aria-label="Cycle mode"><button data-v="once">Single cycle</button><button data-v="continuous">Continuous</button></div></div>
-          <div class="ct-line"><label class="lbl" for="ct-ov">Override</label><input type="range" id="ct-ov" min="1" max="100" step="1" value="100" title="Program speed in % of the programmed speed"><span class="ct-ovv" id="ct-ovv">100 %</span></div>
-          <div class="ct-status"><span id="ct-state" class="ct-badge">READY</span><span id="ct-msg" class="ct-msg"></span></div>
+      <section class="ct-sec">
+        <div class="ct-head"><h3>Simulation</h3><span class="ct-time" id="ct-time" title="Simulation time">00:00:00.0</span><span id="ct-badge" class="ct-badge">Stopped</span></div>
+        <div class="ct-simbtns"><button id="ct-start" class="pri ct-start"></button><button id="ct-reset" class="ct-reset" title="Stop, return to the home position and clear the recording">${App.icon('reset')}<span>Reset</span></button></div>
+        <div class="ct-line"><span class="ct-lbl">Speed</span><div class="seg ct-seg" id="ct-scale" role="group" aria-label="Simulation speed">${SCALES.map(v => `<button data-v="${v}" title="${v} times real time">${v}×</button>`).join('')}</div></div>
+      </section>
+      <section class="ct-sec">
+        <div class="ct-head"><h3>Program</h3><span id="ct-state" class="ct-badge">Ready</span></div>
+        <div class="ct-line"><select id="ct-prog" aria-label="Program"></select><button id="ct-edit" class="ct-ib" title="Open the program in the programming window">${App.icon('edit')}<span>Edit</span></button></div>
+        <div class="ct-runbtns">
+          ${runBtn('run', 'play', 'Run', 'Run the program (F9)', 'pri')}
+          ${runBtn('step', 'step', 'Step', 'Execute one instruction')}
+          ${runBtn('hold', 'pause', 'Hold', 'Slow down and pause; Run continues')}
+          ${runBtn('stop', 'stop', 'Stop', 'Stop the program; the simulation keeps running')}
         </div>
-        <div class="ct-ro" id="ct-ro"><button id="ct-login" class="ct-link">Read-only – log in to edit</button></div>
-        <div class="ct-edit">
-          <div class="ct-gut" aria-hidden="true"><div id="ct-gut"></div></div>
-          <div class="ct-code"><div class="ct-hl" id="ct-hl" hidden></div><textarea id="ct-src" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-label="Program text"></textarea></div>
-        </div>
-        <div class="ct-errs" id="ct-errs" hidden></div>
-        <div class="ct-teach">
-          <div class="ct-tline">
-            <b>Teach</b>
-            <select id="ct-ins" aria-label="Instruction type" title="Motion type of the line to insert"><option>MOVJ</option><option>MOVL</option><option>MOVC</option></select>
-            <div class="in ct-spd" id="ct-spdbox"><input id="ct-spd" inputmode="decimal" aria-label="Speed"><span class="u" id="ct-spdu">%</span></div>
-            <button class="sm ct-help" id="ct-help" title="Instruction help" aria-label="Instruction help">${App.icon('help')}</button>
-          </div>
-          <div class="ct-tools">
-            <button class="sm" id="ct-teach" title="Store the present robot position as a new P### and insert a motion line below the cursor">Teach position</button>
-            <button class="sm" id="ct-touch" title="Overwrite the position used on the cursor line with the present robot position">Touch up</button>
-            <button class="sm" id="ct-timer" title="Insert a waiting time below the cursor">Insert TIMER</button>
-          </div>
-        </div>
-        <section class="g ct-sec"><h4>Positions</h4><div class="ct-pos"><table>
-          <thead><tr><th>Name</th><th class="n">X mm</th><th class="n">Y mm</th><th class="n">Z mm</th><th></th></tr></thead><tbody id="ct-pos"></tbody></table></div></section>
-        <section class="g ct-sec cl"><h4>Jog</h4><div class="ct-jogs">
-          <div class="ct-line"><span class="lbl">Increment</span><div class="seg ct-seg" id="ct-inc" role="group" aria-label="Jog increment">${INCS.map(v => `<button data-v="${v}">${v}°</button>`).join('')}</div></div>
-          <div id="ct-jog"></div></div></section>
-      </div>`;
+        <div class="ct-msg" id="ct-msg" role="status"></div>
+        <div class="ct-lines"><span>Now</span><code id="ct-now"></code><span>Next</span><code id="ct-next"></code></div>
+        <div class="ct-line"><span class="ct-lbl">Cycle</span><div class="seg ct-seg" id="ct-cycle" role="group" aria-label="Cycle"><button data-v="once">Single</button><button data-v="continuous">Continuous</button></div></div>
+        <div class="ct-line"><label class="ct-lbl" for="ct-ov">Override</label><input type="range" id="ct-ov" min="1" max="100" step="1" value="100" title="Program speed in % of the programmed speed"><span class="ct-ovv" id="ct-ovv">100 %</span></div>
+      </section>
+      <section class="ct-sec">
+        <div class="ct-head"><h3>Move axes</h3></div>
+        <div class="ct-line"><span class="ct-lbl">Increment</span><div class="seg ct-seg" id="ct-inc" role="group" aria-label="Increment of the plus and minus buttons">${INCS.map(v => `<button data-v="${v}">${v}°</button>`).join('')}</div></div>
+        <div class="ct-why" id="ct-why" role="status"></div>
+        <div id="ct-axes"></div>
+      </section>`;
     const click = (id, fn) => $c(id).addEventListener('click', () => fn());
     click('start', startStop); click('reset', reset);
-    click('new', newProgram); click('open', openProgram); click('save', saveProgram); click('check', check);
     click('run', run); click('step', step); click('hold', hold); click('stop', stop);
-    click('top', () => { if (!runner.resetPc()) App.toast('Stop the program first.', 'warn'); });
-    click('teach', teach); click('touch', touchUp); click('timer', insertTimer); click('help', help);
-    click('login', () => App.Shell.requireEng());
+    click('edit', () => (ui.prog ? App.Shell.openProgramming(ui.prog.id) : App.Shell.openProgramming()));
     const seg = (id, fn) => $c(id).addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) fn(b.dataset.v); });
     seg('scale', v => setScale(+v));
     seg('inc', v => { ui.inc = +v; paintSegs(); });
-    seg('cycle', v => { runner.cycle = v; paintSegs(); });
-    $c('ov').addEventListener('input', e => { runner.override = App.clamp(Math.round(+e.target.value), 1, 100); setText($c('ovv'), runner.override + ' %'); });
-
-    const src = $c('src');
-    src.addEventListener('input', onInput);
-    src.addEventListener('scroll', paintScroll);
-    const name = $c('name');
-    name.addEventListener('change', () => {
-      if (!ui.prog) return;
-      const v = name.value.trim().toUpperCase();
-      if (name.readOnly) { name.value = ui.prog.name; return; }
-      if (!NAME_RE.test(v)) { App.toast('Program names use 1–16 characters: A–Z, 0–9, _ and -.', 'error'); name.value = ui.prog.name; return; }
-      name.value = v;
-      if (v !== ui.prog.name) { ui.prog.name = v; App.emit('changed'); }
+    seg('cycle', v => { runner.cycle = v; paintSegs(); refresh(); });
+    $c('ov').addEventListener('input', e => { runner.override = clamp(Math.round(+e.target.value), 1, 100); setText($c('ovv'), runner.override + ' %'); });
+    $c('prog').addEventListener('change', async e => {
+      const id = e.target.value;
+      if (!id || (ui.prog && ui.prog.id === id)) return;
+      let err;
+      try { err = await loadId(id); } catch (x) { console.error(x); err = 'The program could not be loaded: ' + (x.message || x); }
+      if (err) App.toast(err, 'error', 6000);
+      ui.optHtml = ''; renderList();
     });
-    $c('ins').addEventListener('change', paintSpeed);
-    $c('spd').addEventListener('input', e => { ui.speed[$c('ins').value] = e.target.value; $c('spdbox').classList.remove('bad'); });
-    $c('errs').addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) gotoLine(+b.dataset.l, true); });
-    $c('pos').addEventListener('click', e => {
-      const b = e.target.closest('button[data-act]');
-      if (!b) return;
-      const nm = b.dataset.p;
-      if (b.dataset.act === 'go') goTo(nm);
-      else if (b.dataset.act === 'del') deletePos(nm);
-      else { if (ui.open.has(nm)) ui.open.delete(nm); else ui.open.add(nm); renderPositions(); }
-    });
-    const jog = $c('jog');
-    jog.addEventListener('click', e => {
-      const b = e.target.closest('button[data-d]'), s = sim();
-      if (!b || !s) return;
-      const k = +b.closest('.ct-jrow').dataset.k;
-      jogTo(k, round3(s.ax[k].target + (+b.dataset.d) * ui.inc));
-    });
-    jog.addEventListener('input', e => { if (e.target.type === 'range') jogTo(+e.target.closest('.ct-jrow').dataset.k, +e.target.value); });
-    paintSpeed(); paintSegs(); render();
+    bindAxes($c('axes'));
+    paintSegs(); render();
   }
-
   function render() {
     if (!ui.el) return;
-    const s = sim(), p = ui.prog;
-    if (s && p) {
-      const src = $c('src');
-      $c('name').value = p.name;
-      if (src.value !== p.src) { src.value = p.src; src.scrollTop = 0; src.scrollLeft = 0; }
-      ui.lastLine = -1;
-      reparse(); paintGutter(); renderPositions(); renderJog();
-    }
-    refresh();
+    renderList(); renderAxes(); refresh();
   }
   function paintSegs() {
     if (!ui.el) return;
     const mark = (id, v) => App.$$('button', $c(id)).forEach(b => {
       const on = b.dataset.v === String(v);
-      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
     });
     mark('scale', ui.scale); mark('inc', ui.inc); mark('cycle', runner.cycle);
   }
-  function paintSpeed() {
-    const kind = $c('ins').value;
-    $c('spd').value = ui.speed[kind];
-    $c('spdu').textContent = kind === 'MOVJ' ? '%' : 'mm/s';
-    $c('spdbox').title = kind === 'MOVJ' ? 'Joint speed VJ, 0.01–100 % of the axis speed limits' : 'Path speed V, 0.1–2000 mm/s';
-    $c('spdbox').classList.remove('bad');
-  }
-  function paintGutter() {
-    const n = $c('src').value.split('\n').length;
-    if (n !== ui.lines) {
-      ui.lines = n;
-      $c('gut').innerHTML = Array.from({ length: n }, (_, i) => `<div>${i + 1}</div>`).join('');
-    }
-    paintScroll();
-  }
-  function paintScroll() {
-    $c('gut').style.transform = `translateY(${-$c('src').scrollTop}px)`;
-    paintHl();
-  }
-  // line of the program pointer (before the first run: the first instruction)
-  function pointerLine() {
-    if (runner.code) return runner.curLine();
-    const i = ui.parsed && ui.parsed.ins[0];
-    return i ? i.line : -1;
-  }
-  function paintHl() {
-    const hl = $c('hl'), line = ui.prog && sim() ? pointerLine() : -1;
-    setHidden(hl, line < 0);
-    if (line < 0) return;
-    const top = (PAD + line * LH - $c('src').scrollTop) + 'px';
-    if (hl.style.top !== top) hl.style.top = top;
-    setClass(hl, 'ct-hl' + (runner.state === 'error' ? ' err' : runner.active() ? ' run' : ''));
-  }
-  // keep the running line visible
-  function followLine() {
-    const line = runner.active() ? pointerLine() : -1;
-    if (line === ui.lastLine) return;
-    ui.lastLine = line;
-    if (line < 0) return;
-    const src = $c('src'), y = line * LH;
-    if (y < src.scrollTop || y + LH + PAD > src.scrollTop + src.clientHeight) src.scrollTop = Math.max(0, y - src.clientHeight / 2);
-  }
-  function showErrors(list) {
-    const box = $c('errs');
-    box.innerHTML = list.slice(0, 20).map(e => `<button data-l="${e.line}" title="Go to this line">Line ${e.line + 1}: ${esc(e.msg)}</button>`).join('')
-      + (list.length > 20 ? `<div>… ${list.length - 20} more</div>` : '');
-    box.hidden = !list.length;
-  }
-  function reparse() {
-    ui.parsed = PR.parse(ui.prog.src, ui.prog.pos);
-    showErrors(ui.parsed.errors);
-    return ui.parsed;
-  }
-  function renderPositions() {
-    const s = sim();
-    if (!ui.el || !s || !ui.prog) return;
-    const mm = x => fmt(Math.round(x * 10000) / 10 + 0, 1);
-    $c('pos').innerHTML = Object.keys(ui.prog.pos).sort().map(nm => {
-      const q = ui.prog.pos[nm], p = App.Kin.tcp(s.rb, q.map(x => x * D)).p, open = ui.open.has(nm);
-      const joints = q.map((x, k) => `J${k + 1} ${fmt(x, 2)}°`);
-      return `<tr><td><button class="ct-link" data-act="more" data-p="${nm}" aria-expanded="${open}" title="${joints.join('  ')}">${nm}</button></td>${p.map(x => `<td class="n">${mm(x)}</td>`).join('')}
-        <td class="ct-acts"><button class="sm" data-act="go" data-p="${nm}" title="Move all axes to ${nm}">Go to</button><button class="sm ct-ibtn" data-act="del" data-p="${nm}" title="Delete ${nm}" aria-label="Delete ${nm}">${App.icon('trash')}</button></td></tr>`
-        + (open ? `<tr class="ct-joints"><td colspan="5"><div>${joints.map(j => `<span>${j}</span>`).join('')}</div></td></tr>` : '');
-    }).join('') || '<tr class="empty"><td colspan="5" class="ct-wrap">No positions yet. Jog the robot, then press Teach position.</td></tr>';
-  }
-  function renderJog() {
-    const s = sim();
-    if (!ui.el || !s) return;
-    $c('jog').innerHTML = s.rb.joints.map((j, k) => `<div class="ct-jrow" data-k="${k}"><b title="${esc(j.name || '')}">J${k + 1}</b><button class="sm" data-d="-1" aria-label="J${k + 1} minus">−</button><input type="range" min="${s.cfg[k].minDeg}" max="${s.cfg[k].maxDeg}" step="0.1" aria-label="J${k + 1} target"><button class="sm" data-d="1" aria-label="J${k + 1} plus">+</button><span class="ct-jv"></span></div>`).join('');
-    ui.jog = App.$$('.ct-jrow', $c('jog')).map(r => ({ rng: App.$('input', r), val: App.$('.ct-jv', r), t: null }));
-    paintJog();
-  }
-  function paintJog() {
-    const s = sim();
-    if (!s || !ui.jog || ui.jog.length !== s.n) return;
-    ui.jog.forEach((r, k) => {
-      const t = s.ax[k].target;
-      if (r.t !== t) { r.t = t; r.rng.value = t; }
-      setText(r.val, fmt(s.q[k] * R2D, 2) + '°');
-    });
+  function renderList() {
+    if (!ui.el) return;
+    const p = ui.prog, sel = $c('prog'), known = p && ui.list.some(r => r.id === p.id);
+    const opt = (v, t) => `<option value="${esc(v)}">${esc(t)}</option>`;
+    const h = (p ? '' : opt('', ui.list.length ? 'Choose a program' : 'No programs yet'))
+      + (p && !known ? opt(p.id, p.name + (ui.inLib === false ? ' (not in the library)' : '')) : '')
+      + ui.list.map(r => opt(r.id, r.name)).join('');
+    if (h !== ui.optHtml) { ui.optHtml = h; sel.innerHTML = h; }
+    const v = p ? p.id : '';
+    if (sel.value !== v) sel.value = v;
   }
 
-  // state of every control; writes to the DOM only on change
+  // ---------- current and next line ----------
+  const lineText = it => (it ? `${it.line + 1}  ${(ui.src[it.line] || '').trim()}` : '');
+  // next instruction that does something: skips labels, follows jumps
+  function nextIns(code, i) {
+    for (let g = 0; g < 200; g++) {
+      const it = code.ins[i];
+      if (!it || it.op === 'END') { if (runner.cycle !== 'continuous' || !runner.active() || !code.ins.length) return null; i = 0; continue; }
+      if (it.op === 'JUMP') { i = code.labels[it.label]; if (i == null) return null; continue; }
+      if (it.op === 'LABEL' || it.op === 'NOP') { i++; continue; }
+      return it;
+    }
+    return null;
+  }
+  function paintLines() {
+    const code = runner.code || ui.parsed;
+    let now = '—', next = '—';
+    if (ui.prog && code) {
+      const busy = !!(runner.motion || runner.timer), pc = runner.pc;
+      if (busy) now = lineText(code.ins[pc]) || '—';
+      next = lineText(nextIns(code, busy ? pc + ((runner.motion && runner.motion.span) || 1) : pc)) || 'End of program';
+    }
+    setText($c('now'), now); setTitle($c('now'), now); setText($c('next'), next); setTitle($c('next'), next);
+  }
+
+  // state of all controls
   function refresh() {
     if (!ui.el) return;
-    const s = sim(), on = !!(s && s.running), act = runner.active(), st = runner.state, eng = isEng(), none = !s || !ui.prog;
+    const s = sim(), on = !!(s && s.running), act = runner.active(), st = runner.state, none = !s || !ui.prog;
     const rep = !!(App.Replay && App.Replay.active);
-    // simulation block
-    const b = !s ? ['STOPPED', ''] : s.estop ? ['E-STOP', ' error'] : rep ? ['REPLAY', ' end'] : on && act ? ['PROGRAM', ' run'] : on ? ['RUNNING', ' run'] : ['STOPPED', ''];
+    const b = !s ? ['Stopped', ''] : s.estop ? ['E-STOP', ' error'] : rep ? ['Replay', ' end'] : on ? ['Running', ' run'] : ['Stopped', ''];
     setText($c('badge'), b[0]); setClass($c('badge'), 'ct-badge' + b[1]);
     setText($c('time'), App.fmtTime(s ? s.t : 0));
     const start = $c('start'), mode = on ? 'stop' : 'start';
@@ -305,59 +324,195 @@
       start.title = on ? 'Stop the simulation' : 'Start the simulation';
     }
     setDis(start, !s); setDis($c('reset'), !s);
-    // program block
-    const paused = act && !on;
-    const label = paused ? 'PAUSED' : ({ idle: 'READY', run: runner.stepMode ? 'STEP' : 'RUNNING', hold: runner.stopReq ? 'STOPPING' : 'HOLD', end: 'END', error: 'ERROR' }[st] || String(st).toUpperCase());
-    setText($c('state'), label); setClass($c('state'), 'ct-badge ' + (paused ? 'hold' : st));
-    let msg = paused ? 'Simulation stopped, press Run to continue' : runner.msg || 'Press Run to start the program';
-    if (act && pointerLine() >= 0) msg += ` – line ${pointerLine() + 1}`;
-    setText($c('msg'), msg); setClass($c('msg'), 'ct-msg' + (st === 'error' ? ' err' : ''));
-    setDis($c('run'), none || (st === 'run' && on));
-    setDis($c('step'), none || (act && st !== 'hold'));
+
+    const paused = act && !on, stopping = act && !!runner.stopReq, line = runner.curLine() + 1;
+    const label = none ? 'None' : paused ? 'Paused' : stopping ? 'Stopping' : ({ idle: 'Ready', run: runner.stepMode ? 'Step' : 'Running', hold: 'Hold', end: 'Finished', error: 'Error' }[st] || 'Ready');
+    setText($c('state'), label); setClass($c('state'), 'ct-badge ' + (none ? '' : paused || stopping ? 'hold' : st));
+    const bad = !none && !act && st !== 'error' && ui.parsed.errors[0];
+    const msg = none ? (ui.list.length ? 'Choose a program to run.' : 'Press Edit to write a program.')
+      : bad ? `Line ${bad.line + 1}: ${bad.msg}. Press Edit to correct it.`
+        : paused ? `Paused at line ${line}. Press Run to continue.`
+          : stopping ? 'Stopping…'
+            : st === 'run' ? `Running line ${line}.`
+              : st === 'hold' ? `On hold at line ${line}. Press Run to continue.`
+                : st === 'end' ? 'Program finished.'
+                  : runner.msg || 'Press Run to start.';
+    setText($c('msg'), msg); setClass($c('msg'), 'ct-msg' + (st === 'error' || bad ? ' err' : ''));
+    setDis($c('prog'), !s || act || (!ui.prog && !ui.list.length));
+    setDis($c('edit'), !s);
+    setDis($c('run'), none || stopping || (st === 'run' && on));
+    setDis($c('step'), none || stopping || (act && st !== 'hold'));
     setDis($c('hold'), none || st !== 'run');
     setDis($c('stop'), none || (!act && st !== 'error'));
-    setDis($c('top'), none || act);
-    // editing
-    const ro = none || act || !eng, src = $c('src');
-    if (src.readOnly !== ro) { src.readOnly = ro; $c('name').readOnly = ro; src.classList.toggle('ro', ro); }
-    setHidden($c('ro'), eng);
-    paintHl(); followLine();
+    paintLines();
   }
-  function live() { refresh(); if (ui.el) paintJog(); }
 
-  // ---------- simulation ----------
-  function leaveReplay() {
-    if (!(App.Replay && App.Replay.active)) return false;
-    App.Replay.exit(); return true;
+  // ==================== move axes ====================
+  const jointName = (s, k) => { const n = String(s.rb.joints[k].name || ''); return n.toUpperCase() === 'J' + (k + 1) ? '' : n; };
+  function renderAxes() {
+    const s = sim(), box = $c('axes');
+    if (!s) { box.innerHTML = ''; ui.rows = []; return; }
+    box.innerHTML = s.rb.joints.map((_, k) => {
+      const J = 'J' + (k + 1), n = jointName(s, k);
+      return `<div class="ct-ax" data-k="${k}">
+        <div class="ct-axh"><b>${J}</b><span class="ct-axn" title="${esc(n)}">${esc(n)}</span><span class="ct-pv" title="Present position"></span>
+          <div class="seg ct-mode" role="group" aria-label="${J} mode"><button data-m="AUTO" title="Position control">AUTO</button><button data-m="MAN" title="Constant motor output, no position control">MANUAL</button></div></div>
+        <div class="ct-axm"><button data-d="-1" aria-label="${J} minus">−</button><input type="range" step="0.1" aria-label="${J} target"><button data-d="1" aria-label="${J} plus">+</button>
+          <div class="in"><input class="ct-num" type="text" inputmode="decimal" autocomplete="off" aria-label="${J} target value"><span class="u">°</span></div></div>
+        <div class="ct-note"></div></div>`;
+    }).join('');
+    ui.rows = App.$$('.ct-ax', box).map(r => ({
+      el: r, pv: App.$('.ct-pv', r), modes: App.$$('[data-m]', r), btns: App.$$('[data-d]', r), rng: App.$('input[type=range]', r),
+      num: App.$('.ct-num', r), unit: App.$('.u', r), note: App.$('.ct-note', r), r: null, limit: '', limitV: null, drag: false,
+    }));
+    markSel(); paintAxes(true);
   }
-  // leaves replay and starts the simulation if necessary; false (with a message) when that is impossible
-  function ensureRunning() {
+  function markSel() { const sel = App.state.sel; ui.rows.forEach((r, k) => r.el.classList.toggle('on', k === sel)); }
+  // why the axes can't be moved by hand now, or ''
+  function blocked(s) {
+    return s.estop ? 'Release the E-STOP to move the axes.' : s.ext || runner.active() ? 'The program controls the axes.'
+      : testing(s) ? 'A controller test is running.' : tuning(s) ? 'Auto-tune is running.' : '';
+  }
+  const valueOf = (s, k) => (s.ax[k].mode === 'MAN' ? s.ax[k].manOut : s.ax[k].target);
+  const numText = v => String(+v.toFixed(1));
+  function paintAxes(force) {
+    const s = sim();
+    if (!s || !ui.el || ui.rows.length !== s.n) return;
+    const why = blocked(s), act = document.activeElement;
+    setText($c('why'), why); $c('why').hidden = !why;
+    ui.rows.forEach((r, k) => {
+      const man = s.ax[k].mode === 'MAN', c = s.cfg[k], v = valueOf(s, k), t = numText(v);
+      setText(r.pv, degText(s.q[k] * R2D));
+      r.modes.forEach(b => { const on = (b.dataset.m === 'MAN') === man; if (b.classList.contains('on') !== on) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); } setDis(b, why); });
+      setText(r.unit, man ? '%' : '°');
+      const lo = man ? -100 : r.r ? Math.ceil(r.r.lo * 10 - 1e-6) / 10 : c.minDeg, hi = man ? 100 : r.r ? Math.floor(r.r.hi * 10 + 1e-6) / 10 : c.maxDeg;
+      const min = numText(Math.min(lo, hi)), max = numText(Math.max(lo, hi));
+      if (r.rng.min !== min) r.rng.min = min;
+      if (r.rng.max !== max) r.rng.max = max;
+      if ((force || (!r.drag && !(ui.slide && ui.slide.k === k))) && r.rng.dataset.v !== t + min + max) { r.rng.dataset.v = t + min + max; r.rng.value = t; }
+      if ((force || r.num !== act) && r.num.value !== t) r.num.value = t;
+      [r.rng, r.num, r.btns[0], r.btns[1]].forEach(n => setDis(n, why));
+      const lim = !man && r.limit && s.ax[k].target === r.limitV ? r.limit : '';
+      const note = man ? 'Motor output in % of the torque limit. The position is not controlled.' : lim || `Range ${degText(+min)} to ${degText(+max)}`;
+      setText(r.note, note); setClass(r.note, 'ct-note' + (lim ? ' lim' : ''));
+      setTitle(r.note, !man && r.r ? `Minimum: ${r.r.loWhy}. Maximum: ${r.r.hiWhy}.` : '');
+    });
+  }
+  // one range per call, only while the arm stands still and the window is visible
+  function updateRanges() {
+    const s = sim();
+    if (!s || !ui.rows.length || !ui.el.clientWidth || !atRest()) return;
+    for (let k = 0; k < ui.rows.length; k++) {
+      const have = peek(s, k), r = ui.rows[k];
+      if (have && r.r === have) continue;
+      r.r = range(k);
+      if (!have) return;
+    }
+  }
+  function bindAxes(box) {
+    const rowOf = e => { const el = e.target.closest('.ct-ax'); return el ? +el.dataset.k : -1; };
+    const pick = e => { const k = rowOf(e); if (k >= 0 && App.state.sel !== k) App.Shell.select(k); };
+    box.addEventListener('focusin', pick);
+    box.addEventListener('click', e => {
+      pick(e);
+      const k = rowOf(e), s = sim(), d = e.target.closest('button[data-d]'), m = e.target.closest('button[data-m]');
+      if (k < 0 || !s) return;
+      if (d) setValue(k, round3(valueOf(s, k) + (+d.dataset.d) * ui.inc));
+      else if (m && s.ax[k].mode !== m.dataset.m && !blocked(s)) { s.setMode(k, m.dataset.m); ui.rows[k].limit = ''; paintAxes(true); }
+    });
+    box.addEventListener('pointerdown', e => {
+      const k = rowOf(e), s = sim();
+      if (k < 0 || !s || e.target.type !== 'range' || e.target.disabled) return;
+      ui.rows[k].drag = true;
+      if (s.ax[k].mode !== 'MAN') { ui.rows[k].r = range(k); paintAxes(); }
+    });
+    ['pointerup', 'pointercancel'].forEach(ev => window.addEventListener(ev, () => ui.rows.forEach(r => { r.drag = false; })));
+    box.addEventListener('input', e => {
+      if (e.target.type !== 'range') return;
+      const k = rowOf(e);
+      if (ui.slide && ui.slide.k !== k) flushSlide();
+      ui.slide = { k, v: +e.target.value };
+      if (!ui.slideT) ui.slideT = setTimeout(flushSlide, 60); // each target is checked for collisions, so not on every mouse event
+    });
+    box.addEventListener('change', e => {
+      const k = rowOf(e), s = sim();
+      if (k < 0 || !s) return;
+      if (e.target.type === 'range') { flushSlide(); e.target.dataset.v = ''; ui.rows[k].drag = false; paintAxes(); return; }
+      const v = num(e.target.value);
+      if (!Number.isFinite(v)) App.toast('Enter a number.', 'error');
+      else if (e.target.value !== numText(valueOf(s, k))) setValue(k, v);
+      paintAxes(true);
+    });
+    box.addEventListener('keydown', e => {
+      if (!e.target.classList.contains('ct-num') || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+      const k = rowOf(e), s = sim();
+      if (e.key === 'Escape' && s) e.target.value = numText(valueOf(s, k));
+      e.preventDefault(); e.stopPropagation(); e.target.blur();
+    });
+  }
+  function flushSlide() {
+    clearTimeout(ui.slideT); ui.slideT = 0;
+    const x = ui.slide; ui.slide = null;
+    if (x && sim()) setValue(x.k, x.v);
+  }
+  function setValue(k, v) {
+    const s = sim();
+    if (s.ax[k].mode === 'MAN') { if (!blocked(s)) s.setManual(k, v); paintAxes(); } else moveAxis(k, v);
+  }
+  function refuse(msg) {
+    const now = Date.now();
+    if (now - ui.lastRefuse > 1500) { ui.lastRefuse = now; App.toast(msg, 'warn'); } // a dragged slider would flood the screen
+    ui.rows.forEach(r => { r.drag = false; r.rng.dataset.v = ''; });
+    paintAxes(true);
+    return false;
+  }
+  // moves one axis under position control; starts the simulation if necessary
+  function moveAxis(k, deg) {
     const s = sim();
     if (!s) return false;
-    leaveReplay();
+    const why = blocked(s);
+    if (why) return refuse(why);
+    if (s.ax[k].mode !== 'AUTO') return refuse(`J${k + 1} is in MANUAL mode. Switch it to AUTO first.`);
+    const e = ensureRunning();
+    if (e) return refuse(e);
+    const v = s.setTarget(k, deg), row = ui.rows[k];
+    if (row) {
+      const r = row.r, at = s.lastLimit || (r && (v >= r.hi - 0.11 ? r.hiWhy : v <= r.lo + 0.11 ? r.loWhy : ''));
+      row.limit = at ? `Stops at ${degText(v)}: ${at}` : '';
+      row.limitV = v;
+      paintAxes();
+    }
+    return true;
+  }
+
+  // ==================== simulation ====================
+  // leaves replay and starts the simulation if necessary; returns the error text or null
+  function ensureRunning() {
+    const s = sim();
+    if (!s) return 'No simulation is open.';
+    if (App.Replay && App.Replay.active) App.Replay.exit();
     const e = s.running ? null : s.start();
-    if (e) App.toast(e, 'error', 6000);
     refresh();
-    return !e;
+    return e || null;
   }
   function startStop() {
     const s = sim();
     if (!s) return;
-    if (!s.running) { ensureRunning(); return; }
+    if (!s.running) { const e = ensureRunning(); if (e) App.toast(e, 'error', 6000); return; }
     s.stop();
     if (runner.stopReq) runner.stop(); // a pending stop cannot finish without simulation ticks
-    refresh();
+    refresh(); paintAxes();
   }
   async function reset() {
-    let s = sim();
+    const s = sim();
     if (!s) return;
     if (s.running && !(await App.Shell.confirm('Reset simulation', 'The simulation is running. Stop it, return to the home position and clear the recording?', 'Reset'))) return;
-    s = sim();
-    if (!s) return;
-    leaveReplay();
+    if (sim() !== s) return;
+    if (App.Replay && App.Replay.active) App.Replay.exit();
     s.reset();
+    ui.rows.forEach(r => { r.limit = ''; });
     if (App.state.viewer) App.state.viewer.setPose(s.q);
-    live();
+    refresh(); paintAxes(true);
   }
   function setScale(v) {
     if (!SCALES.includes(+v)) return;
@@ -366,235 +521,128 @@
     paintSegs();
   }
 
-  // ---------- running the program ----------
-  function start(stepMode) {
+  // ==================== running the program ====================
+  // returns the error text or null
+  function begin(stepMode) {
     const s = sim();
-    if (!s || !ui.prog) return;
-    if (runner.stopReq && s.running) { App.toast('The program is still stopping.', 'warn'); return; }
+    if (!s) return 'No simulation is open.';
+    if (!ui.prog) return 'No program is loaded.';
+    if (runner.stopReq && s.running) return 'The program is still stopping.';
     if (!runner.active()) {
-      const c = reparse();
-      if (c.errors.length) { App.toast(`Line ${c.errors[0].line + 1}: ${c.errors[0].msg}`, 'error', 6000); return; }
+      const c = ui.parsed;
+      if (c.errors.length) return `Line ${c.errors[0].line + 1}: ${c.errors[0].msg}`;
     }
-    if (!ensureRunning()) return;
-    const e = runner.run(stepMode);
-    if (e) App.toast(e, 'error', 6000);
-    refresh();
+    const e = ensureRunning() || runner.run(stepMode) || null;
+    refresh(); paintAxes();
+    return e;
   }
-  const run = () => start(false);
-  const step = () => start(true);
+  const start = stepMode => { if (!sim()) return; const e = begin(stepMode); if (e) App.toast(e, 'error', 6000); };
+  const run = () => start(false), step = () => start(true);
   function hold() { if (sim()) runner.hold(); }
   function stop() { if (sim()) runner.stop(); }
 
-  // syntax check and dry run of the motion planning, in program order from the present position
-  function check() {
-    const s = sim();
-    if (!s || !ui.prog || !ui.el) return false;
-    const c = reparse(), P = ui.prog.pos, problems = [];
-    if (c.errors.length) { App.toast(`${c.errors.length} error(s) in the program, see the list below the editor.`, 'error'); return false; }
-    let q = s.ax.map(a => a.ref);
+  // dry run of all motions in program order from the present position
+  async function check(src, pos) {
+    const s = sim(), c = PR.parse(src, pos), problems = [];
+    if (c.errors.length) return c.errors.map(e => ({ line: e.line, msg: e.msg }));
+    let q = s.ax.map(a => a.ref), t0 = performance.now();
     for (let i = 0; i < c.ins.length && problems.length < 5; i++) {
       const it = c.ins[i]; let r, end = it.p;
-      if (it.op === 'MOVJ') r = PR.plan(s, 'MOVJ', q, P[it.p], it.v);
-      else if (it.op === 'MOVL' || it.role === 'start') r = PR.plan(s, 'MOVL', q, P[it.p], it.v);
-      else if (it.role === 'mid') { const e = c.ins[++i]; end = e.p; r = PR.plan(s, 'MOVC', q, P[e.p], e.v, P[it.p]); }
+      if (it.op === 'MOVJ') r = PR.plan(s, 'MOVJ', q, pos[it.p], it.v);
+      else if (it.op === 'MOVL' || it.role === 'start') r = PR.plan(s, 'MOVL', q, pos[it.p], it.v);
+      else if (it.role === 'mid') { const e = c.ins[++i]; end = e.p; r = PR.plan(s, 'MOVC', q, pos[e.p], e.v, pos[it.p]); }
       else continue;
       if (r.error) problems.push({ line: it.line, msg: r.error });
-      q = P[end].slice();
+      q = pos[end].slice();
+      if (performance.now() - t0 > 30) { // long programs must not freeze the picture
+        await new Promise(res => setTimeout(res, 0));
+        if (sim() !== s) throw new Error('The simulation was closed in the meantime.');
+        t0 = performance.now();
+      }
     }
-    showErrors(problems);
-    App.toast(problems.length ? `${problems.length} motion problem(s), see the list below the editor.` : 'Program checked: the syntax and all motions are OK.', problems.length ? 'error' : 'ok', 6000);
-    return !problems.length;
+    return problems;
   }
 
-  // ---------- editing ----------
-  // login if necessary, and no running program; every editing action passes here
-  async function mayEdit() {
-    if (!sim() || !ui.prog) return false;
-    if (!(await App.Shell.requireEng())) return false;
-    if (!sim() || !ui.prog) return false;
-    if (runner.active()) { App.toast('Stop the program before editing.', 'warn'); return false; }
-    refresh(); // unlocks the editor right after a login
-    return true;
-  }
-  function onInput() {
-    const src = $c('src');
-    if (!ui.prog) return;
-    if (runner.active()) { src.value = ui.prog.src; return; }
-    if (src.value === ui.prog.src) return;
-    ui.prog.src = src.value;
-    touched(); reparse(); paintGutter(); refresh();
-  }
-  const cursorLine = () => { const src = $c('src'); return src.value.slice(0, src.selectionStart).split('\n').length - 1; };
-  const lineStart = (lines, l) => { let p = 0; for (let i = 0; i < l; i++) p += lines[i].length + 1; return p; };
-  function gotoLine(l, select) {
-    const src = $c('src'), lines = src.value.split('\n');
-    if (l >= lines.length) return;
-    const p = lineStart(lines, l), end = p + lines[l].length;
-    src.focus(); src.setSelectionRange(select ? p : end, end);
-    const y = l * LH;
-    if (y < src.scrollTop || y + LH + PAD > src.scrollTop + src.clientHeight) src.scrollTop = Math.max(0, y - src.clientHeight / 2);
-  }
-  // below the cursor line, but never behind the last END
-  function insertLine(text) {
-    const src = $c('src'), lines = src.value.split('\n'), isEnd = t => /^\s*END\s*$/i.test(t);
-    const l = cursorLine();
-    let at = isEnd(lines[l]) || (l === lines.length - 1 && !lines[l].trim()) ? l : l + 1, last = lines.length - 1;
-    while (last >= 0 && !isEnd(lines[last])) last--;
-    if (last >= 0 && at > last) at = last;
-    const behind = at >= lines.length, p = behind ? src.value.length : lineStart(lines, at), ins = behind ? '\n' + text : text + '\n';
-    const want = src.value.slice(0, p) + ins + src.value.slice(p);
-    src.focus(); src.setSelectionRange(p, p);
-    let done = false;
-    try { done = document.execCommand('insertText', false, ins); } catch (e) { done = false; } // keeps the native undo history
-    if (!done || src.value !== want) src.value = want;
-    onInput();
-    gotoLine(at);
-  }
+  // ==================== program host ====================
   // present joint angles [deg]; tiny control errors beyond a soft limit are cut off so that the position stays usable
   function pose(s) {
     return Array.from(s.q, (x, k) => {
-      const d = x * R2D, c = s.cfg[k], v = App.clamp(d, c.minDeg, c.maxDeg);
+      const d = x * R2D, c = s.cfg[k], v = clamp(d, c.minDeg, c.maxDeg);
       return round3(Math.abs(v - d) < 0.2 ? v : d);
     });
   }
-  function replayBlocks() {
-    if (!leaveReplay()) return false;
-    App.toast('Replay closed. The robot is back at its present position, please repeat the command.', 'warn', 6000);
-    return true;
-  }
-  async function teach() {
-    if (!(await mayEdit()) || replayBlocks()) return;
-    const kind = $c('ins').value, raw = $c('spd').value.trim().replace(',', '.'), v = raw === '' ? NaN : Number(raw);
-    if (kind === 'MOVJ' ? !(v >= 0.01 && v <= 100) : !(v >= 0.1 && v <= 2000)) {
-      $c('spdbox').classList.add('bad');
-      App.toast(kind === 'MOVJ' ? 'VJ must be 0.01 … 100 %.' : 'V must be 0.1 … 2000 mm/s.', 'error'); return;
-    }
-    const nameOf = n => 'P' + String(n).padStart(3, '0');
-    let i = 1; while (i <= 999 && ui.prog.pos[nameOf(i)]) i++;
-    if (i > 999) { App.toast('All 999 positions are used.', 'error'); return; }
-    const nm = nameOf(i);
-    ui.prog.pos[nm] = pose(sim());
-    renderPositions();
-    insertLine(kind === 'MOVJ' ? `MOVJ ${nm} VJ=${v.toFixed(2)}` : `${kind} ${nm} V=${v.toFixed(1)}`);
-    App.toast(`${nm} taught.`, 'ok');
-  }
-  async function insertTimer() { if (await mayEdit()) insertLine('TIMER T=1.00'); }
-  function positionsChanged() { touched(); reparse(); renderPositions(); refresh(); }
-  async function touchUp() {
-    if (!(await mayEdit()) || replayBlocks()) return;
-    const m = /\b(P\d{3})\b/i.exec(($c('src').value.split('\n')[cursorLine()] || '').replace(/^\s*'.*$/, ''));
-    if (!m) { App.toast('Put the cursor on a line that uses a position (P###).', 'warn'); return; }
-    const nm = m[1].toUpperCase(), prog = ui.prog;
-    if (!(await App.Shell.confirm('Touch up', `Overwrite ${nm} with the present robot position?`, 'Overwrite'))) return;
-    const s = sim();
-    if (!s || ui.prog !== prog || runner.active()) return;
-    prog.pos[nm] = pose(s);
-    positionsChanged();
-    s.log('EVENT', -1, `Program ${prog.name}: ${nm} touched up`);
-  }
-  async function deletePos(nm) {
-    if (!(await mayEdit())) return;
-    const prog = ui.prog, used = new RegExp(`^(?!\\s*').*\\b${nm}\\b`, 'im').test(prog.src);
-    if (!(await App.Shell.confirm('Delete position', used ? `${nm} is used in the program. Delete it anyway?` : `Delete ${nm}?`, 'Delete'))) return;
-    if (!sim() || ui.prog !== prog || runner.active()) return;
-    delete prog.pos[nm]; ui.open.delete(nm);
-    positionsChanged();
-  }
+  // every command returns an error text, or an object with the results (or nothing)
+  const CMDS = {
+    load: a => loadId(a.id),
+    async run(a) {
+      const id = a.id != null ? a.id : ui.prog && ui.prog.id;
+      if (!id) return 'No program is loaded.';
+      if (runner.active()) {
+        if (!ui.prog || ui.prog.id !== id) return 'Another program is running. Stop it first.';
+        if (a.line != null) return 'Stop the program before choosing another start line.';
+        if (runner.state === 'run' && sim().running) return 'The program is already running.';
+      } else {
+        const e = await loadId(id); // always the version of the library
+        if (e) return e;
+        if (a.line != null && !runner.setLine(a.line)) return 'There is no instruction at or below this line.';
+      }
+      return begin(!!a.step);
+    },
+    hold, stop,
+    pose() {
+      const s = sim();
+      if (App.Replay && App.Replay.active) return 'Close the replay first.';
+      return { q: pose(s), xyz: App.Kin.tcp(s.rb, Array.from(s.q)).p.map(x => round3(x * 1000)) };
+    },
+    goto(a) {
+      const s = sim();
+      if (!Array.isArray(a.q) || a.q.length !== s.n || !a.q.every(Number.isFinite)) return 'The position is not valid.';
+      if (runner.active()) return GOTO_BUSY;
+      return ensureRunning() || s.moveTo(a.q.slice());
+    },
+    async check(a) {
+      if (!validProg(a, sim().n)) return 'The program is damaged.';
+      return { problems: await check(a.src, a.pos) };
+    },
+  };
+  App.ProgHost = {
+    status() {
+      const s = sim(), p = ui.prog;
+      return {
+        online: !!s, robotId: s ? s.rb.id : null, robotName: s ? s.rb.name : null, programId: s && p ? p.id : null,
+        state: runner.state, active: !!s && runner.active(), line: s && runner.code ? runner.curLine() : -1, msg: runner.msg || '',
+        simRunning: !!(s && s.running), estop: !!(s && s.estop), replay: !!(App.Replay && App.Replay.active),
+      };
+    },
+    async call(cmd, args) {
+      try {
+        if (!Object.prototype.hasOwnProperty.call(CMDS, cmd)) return { ok: false, error: 'Unknown command.' };
+        if (!sim()) return { ok: false, error: 'Open a simulation first.' };
+        const r = await CMDS[cmd](args || {});
+        return typeof r === 'string' ? { ok: false, error: r } : Object.assign({}, r, { ok: true });
+      } catch (e) { console.error(e); return { ok: false, error: e.message || String(e) }; }
+    },
+  };
 
-  // ---------- jog ----------
-  function refuse(msg) {
-    const now = Date.now();
-    if (now - ui.lastRefuse > 1500) { ui.lastRefuse = now; App.toast(msg, 'warn'); } // a dragged slider would flood the screen
-    if (ui.jog) ui.jog.forEach(r => { r.t = null; });
-    paintJog();
-    return false;
-  }
-  function mayJog(axes) {
-    const s = sim();
-    if (!s) return false;
-    if (s.ext || runner.active()) return refuse('A program is running. Stop it before moving the robot by hand.');
-    if (s.ax.some(a => a.step)) return refuse('A step test is running.');
-    const man = axes.find(k => s.ax[k].mode !== 'AUTO');
-    if (man != null) return refuse(`J${man + 1} is in MANUAL mode. Switch it to AUTO first.`);
-    if (s.estop) return refuse('Release the E-STOP first.');
-    return ensureRunning();
-  }
-  function jogTo(k, deg) {
-    if (!mayJog([k])) return;
-    sim().setTarget(k, deg);
-    paintJog();
-  }
-  function goTo(nm) {
-    const s = sim(), q = ui.prog && ui.prog.pos[nm];
-    if (!s || !q || !mayJog(q.map((_, k) => k))) return;
-    const cut = q.findIndex((x, k) => Math.abs(s.setTarget(k, x) - x) > 1e-6);
-    if (cut >= 0) App.toast(`${nm} is outside the soft limits of J${cut + 1}; the robot stops at the limit.`, 'warn', 6000);
-    paintJog();
-  }
-
-  // ---------- files and help ----------
-  function setProg(p) {
-    ui.prog = p; ui.open.clear();
-    touched(); render();
-  }
-  async function newProgram() {
-    if (!(await mayEdit())) return;
-    if (!(await App.Shell.confirm('New program', 'Replace the present program and its positions with an empty one? Save it as a file first if you want to keep it.', 'New program'))) return;
-    if (!sim() || runner.active()) return;
-    setProg(makeProg('JOB1', EMPTY_SRC, {}));
-  }
-  async function saveProgram() {
-    const s = sim(), p = getProgram();
-    if (!s || !p) return;
-    const data = { format: 'armctrl-program', version: 1, name: p.name, robotId: s.rb.id, robotName: s.rb.name, savedAt: new Date().toISOString(), src: p.src, pos: p.pos };
-    try {
-      const f = await App.saveText(`${p.name}.job.json`, JSON.stringify(data, null, 2), 'application/json', 'json');
-      if (f) { s.log('EVENT', -1, `Program ${p.name} saved (${f})`); App.toast(`Program saved: ${f}`, 'ok'); }
-    } catch (e) { App.toast('The program could not be saved: ' + e.message, 'error', 6000); }
-  }
-  async function openProgram() {
-    if (!(await mayEdit())) return;
-    const files = await App.pickFiles({ accept: '.json' });
-    if (!files.length) return;
-    let d; try { d = JSON.parse(await files[0].text()); } catch (e) { App.toast('The file is not valid JSON.', 'error'); return; }
-    const s = sim();
-    if (!s || runner.active()) return;
-    if (!d || d.format !== 'armctrl-program' || d.version !== 1) { App.toast('This file is not an ArmCtrl program.', 'error'); return; }
-    if (d.robotId !== s.rb.id) { App.toast(`The program was taught on "${d.robotName || d.robotId}". Open a simulation with that robot.`, 'error', 7000); return; }
-    const nm = String(d.name || '').toUpperCase();
-    if (!validProg(d, s.n) || !NAME_RE.test(nm)) { App.toast('The program file is damaged (positions or name invalid).', 'error'); return; }
-    setProg(makeProg(nm, d.src, copyPos(d.pos)));
-    s.log('EVENT', -1, `Program ${nm} opened (${files[0].name})`);
-    App.toast(`Program ${nm} opened.`, 'ok');
-  }
-  const HELP = [
-    ['MOVJ P001 VJ=25.00', 'Joint motion. VJ: 0.01–100 % of the axis speed limits. Fastest and always possible.'],
-    ['MOVL P002 V=150.0', 'Straight line of the tool point. V: 0.1–2000 mm/s.'],
-    ['MOVC P003 V=120.0', 'Circular arc. Needs 3, 5, 7 … MOVC lines in a row: start, middle, end, then middle, end …'],
-    ['TIMER T=0.50', 'Wait. T: 0.01–600 s.'],
-    ['*LABEL', 'Jump target, up to 12 characters A–Z, 0–9, _.'],
-    ['JUMP *LABEL', 'Continue at the label.'],
-    ['NOP', 'Does nothing.'],
-    ['END', 'End of the program.'],
-    ["' text", 'Comment.'],
-  ];
-  function help() {
-    return App.Shell.modal('Program instructions',
-      `<table class="ct-helptab"><thead><tr><th>Instruction</th><th>Meaning</th></tr></thead><tbody>${HELP.map(r => `<tr><td><code>${esc(r[0])}</code></td><td class="ct-wrap">${esc(r[1])}</td></tr>`).join('')}</tbody></table>
-       <p class="hint">Teach position stores the present pose as P### and inserts the motion line below the cursor.</p>`,
-      [{ label: 'Close', value: true, pri: true }]);
-  }
-
-  // ---------- events ----------
-  App.on('prog', refresh);
-  App.on('user', refresh);
-  App.on('project', refresh);
-  App.on('live', live);
-  App.on('robot', () => { const s = sim(); if (s) s.timeScale = ui.scale; });
-  App.on('config', () => { if (ui.el && ui.prog) renderJog(); }); // the soft limits may have changed
+  // ==================== events ====================
+  App.on('prog', () => { if (ui.pending && !runner.active()) reload(); refresh(); });
+  App.on('programs', onPrograms);
+  App.on('project', () => {
+    if (!sim() && ui.prog) { setProg(null); ui.inLib = null; ui.list = []; ui.listSeq++; cache.sim = null; render(); } else refresh();
+  });
+  App.on('live', () => {
+    if (!sim()) return;
+    if (ui.pending && !runner.active()) reload();
+    refresh();
+    if (ui.el) { updateRanges(); paintAxes(); }
+  });
+  App.on('robot', () => { const s = sim(); cache.sim = null; if (s) s.timeScale = ui.scale; render(); });
+  App.on('config', () => { cache.sim = null; ui.rows.forEach(r => { r.limit = ''; r.r = null; }); if (ui.el) paintAxes(); });
+  App.on('select', markSel);
 
   App.Control = {
     build, loadProgram, getProgram, runner, setScale, get scale() { return ui.scale; },
-    run, step, hold, stop, startStop, reset, check, newProgram, openProgram, saveProgram,
+    run, step, hold, stop, startStop, reset,
+    range, atRest, moveAxis, // shared with js/tree.js and js/tuning.js
   };
 })();

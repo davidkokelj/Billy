@@ -1,8 +1,8 @@
 {
   "name": "armctrl",
   "productName": "ArmCtrl",
-  "version": "1.0.0",
-  "description": "Robot arm PID control simulator with teach-pendant style programming",
+  "version": "1.1.0",
+  "description": "Robot arm control simulator with a programming window",
   "main": "electron/main.js",
   "private": true,
   "scripts": {
@@ -18,6 +18,7 @@
     "productName": "ArmCtrl",
     "files": [
       "index.html",
+      "programming.html",
       "css/**",
       "js/**",
       "testdata/**",
@@ -37,6 +38,7 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
+      "include": "electron/installer.nsh",
       "artifactName": "ArmCtrl-Setup-${version}.${ext}"
     },
     "portable": {

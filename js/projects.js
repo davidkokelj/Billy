@@ -54,10 +54,12 @@
   }
 
   // ---------- record validation ----------
+  const NEW_KEYS = App.Params.GAINS.cascade.map(f => f.k), CONTROLS = ['pid', 'cascade'];
   const ANY_HW = { lo: -Infinity, hi: Infinity, vel: Infinity };
   function axisError(c, k, hw) {
     if (!isObj(c)) return `The parameters of axis J${k + 1} are missing.`;
     for (const key of App.Params.KEYS) {
+      if (c[key] === undefined && NEW_KEYS.includes(key)) continue; // files of version 1.0
       const e = typeof c[key] === 'number' ? App.Params.validate(key, c[key], c, hw) : 'a number is expected';
       if (e) return `Axis J${k + 1}, parameter "${key}": ${e}.`;
     }
@@ -67,6 +69,7 @@
     if (!isObj(p)) return 'The program is damaged.';
     if (!text(p.name, 64, 1) || /[<>&"']/.test(p.name)) return 'The program name is not valid.';
     if (typeof p.src !== 'string' || p.src.length > 500000) return 'The program text is not valid.';
+    if (p.id != null && !isId(p.id)) return 'The program id is not valid.';
     if (!isObj(p.pos)) return 'The program positions are missing.';
     for (const k of Object.keys(p.pos)) {
       if (!POS_RE.test(k)) return `The position name "${k.slice(0, 20)}" is not valid (P000 to P999 are allowed).`;
@@ -90,6 +93,7 @@
       if (!Array.isArray(o.axes) || o.axes.length !== N) return `Parameters for exactly ${N} axes are expected.`;
       for (let k = 0; k < N; k++) { const e = axisError(o.axes[k], k, ANY_HW); if (e) return e; }
     }
+    if (o.control != null && !CONTROLS.includes(o.control)) return 'The control type is not known.';
     if (!SPEEDS.includes(o.speedPct)) return 'The speed limit must be 25, 50 or 100 %.';
     if (typeof o.demo !== 'boolean') return 'The program option is not valid.';
     if (o.program != null) { const e = programError(o.program); if (e) return e; }
@@ -104,13 +108,13 @@
       createdAt: o.createdAt, modifiedAt: o.modifiedAt, env: o.env, payload: o.payload, lengths: o.lengths.slice(),
       axes: o.axes ? o.axes.map(c => {
         const a = {};
-        App.Params.KEYS.forEach(k => { a[k] = c[k]; });
+        App.Params.KEYS.forEach(k => { if (c[k] !== undefined) a[k] = c[k]; });
         if (num(c.sp)) a.sp = c.sp;
         a.mode = 'AUTO'; // never restore MANUAL: an axis with 0 % output would fall
         return a;
       }) : null,
-      speedPct: o.speedPct, demo: o.demo,
-      program: o.program ? { name: o.program.name, src: o.program.src, pos: Object.fromEntries(Object.keys(o.program.pos).map(k => [k, o.program.pos[k].slice()])) } : null,
+      speedPct: o.speedPct, demo: o.demo, control: o.control || 'pid',
+      program: o.program ? { id: o.program.id || null, name: o.program.name, src: o.program.src, pos: Object.fromEntries(Object.keys(o.program.pos).map(k => [k, o.program.pos[k].slice()])) } : null,
       thumb: o.thumb || null,
     };
   }
@@ -218,7 +222,7 @@
   function fromFile(txt) {
     let o;
     try { o = JSON.parse(String(txt).replace(/^\uFEFF/, '')); } catch (e) { throw new Error('The file is not an ArmCtrl simulation, or it is damaged.'); }
-    if (isObj(o) && o.format === 'armctrl-program') throw new Error('This file contains a robot program, not a simulation. Open a simulation first, then load the program in the simulation control window.');
+    if (isObj(o) && o.format === 'armctrl-program') throw new Error('This file contains a robot program, not a simulation. Open a simulation first, then import the program in the programming window.');
     if (!isObj(o) || o.format !== FORMAT) throw new Error('The file is not an ArmCtrl simulation.');
     const record = checked(o);
     record.id = newId();

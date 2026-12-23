@@ -88,8 +88,20 @@
     let e = lim(target, 'The target position'); if (e) return { error: e };
     if (via) { e = lim(via, 'The middle position'); if (e) return { error: e }; }
     const vmax100 = cfg.map(c => c.maxSpeed), amax = cfg.map(c => c.maxAccel);
+    // the whole path is checked for collisions
+    const free = qs => {
+      const lim = sim.col.limits(qs[0].map(x => x * D), App.Collide.PLAN), M = qs.length - 1;
+      let S = 0; for (let i = 0; i < M; i++) S += Math.max(...qs[i].map((x, k) => Math.abs(qs[i + 1][k] - x)));
+      const N = Math.max(2, Math.ceil(S / 2), Math.min(M, 40));
+      for (let i = 1; i <= N; i++) {
+        const x = i / N * M, j = Math.min(M - 1, Math.floor(x)), f = x - j, p = sim.col.hit(qs[j].map((a, k) => (a + f * (qs[j + 1][k] - a)) * D), lim);
+        if (p) return `Collision: ${sim.lower(sim.col.text(p))} at ${Math.round(i / N * 100)} % of the path. Go around with another position`;
+      }
+      return null;
+    };
     if (kind === 'MOVJ') {
       const qs = [start.slice(), target.slice()];
+      e = free(qs); if (e) return { error: e };
       const T = jointTime(qs, vmax100.map(v => v * speed / 100), amax);
       return { traj: makeTraj(qs, T, { kind }) };
     }
@@ -125,6 +137,7 @@
     const end = qs[qs.length - 1];
     for (let k = 0; k < n; k++) if (Math.abs(end[k] - target[k]) > 0.5) return { error: `The target is reached in a different arm configuration than the taught position (J${k + 1} differs by ${Math.abs(end[k] - target[k]).toFixed(1)}°). Use MOVJ.` };
     qs[qs.length - 1] = target.slice();
+    e = free(qs); if (e) return { error: e };
     const Tc = Math.max(1.875 * L / speed, Math.sqrt(5.7735 * L / A_LIN), 1.875 * rot / W_ROT, Math.sqrt(5.7735 * rot / A_ROT));
     const Tj = jointTime(qs, vmax100, amax);
     return { traj: makeTraj(qs, Math.max(Tc, Tj), { kind, limited: Tj > Tc * 1.001, length: L }) };
@@ -152,7 +165,8 @@
       if (s.estop) return 'Release the E-STOP first.';
       if (!s.running) return 'Start the simulation first (START).';
       const man = s.ax.findIndex(a => a.mode !== 'AUTO'); if (man >= 0) return `J${man + 1} is in MANUAL mode. Switch all axes to AUTO.`;
-      if (s.ax.some(a => a.step)) return 'A step test is running.';
+      if (s.ax.some(a => a.step)) return 'A test is running.';
+      if (s.tune) return 'Auto-tune is running.';
       const c = this.compile();
       if (c.errors.length) return `Line ${c.errors[0].line + 1}: ${c.errors[0].msg}`;
       if (!c.ins.some(i => i.op === 'MOVJ' || i.op === 'MOVL' || i.op === 'MOVC' || i.op === 'TIMER')) return 'The program has no instructions.';
@@ -176,6 +190,14 @@
       this.msg = 'Stopping';
       if (!this.sim.running) this.finishStop();
       App.emit('prog');
+    }
+    // next start line (0-based source line)
+    setLine(line) {
+      if (this.active() || !this.prog) return false;
+      const c = this.compile(), i = c.ins.findIndex(x => x.line >= line);
+      if (i < 0) return false;
+      this.pc = i; while (this.pc > 0 && (c.ins[this.pc].role === 'mid' || c.ins[this.pc].role === 'end')) this.pc--;
+      this.state = 'idle'; this.msg = ''; App.emit('prog'); return true;
     }
     resetPc() { if (this.active()) return false; this.pc = 0; this.state = 'idle'; this.msg = ''; App.emit('prog'); return true; }
     finishStop() {

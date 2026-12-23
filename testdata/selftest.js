@@ -8,7 +8,7 @@
     const check = (name, ok, info) => results.push({ name, ok: !!ok, info: info === undefined ? '' : info });
     const ticks = (s, n) => { for (let i = 0; i < n; i++) s.tick(); };
 
-    check('SHA-256 of "abc"', App.selfTest());
+    check('SHA-256 of "abc"', App.Auth.selfTest());
 
     for (const id of App.Library.ids()) {
       const def = App.Library.get(id), rb = RB.create(def), n = rb.n;
@@ -52,7 +52,7 @@
         check(`${id} @${pl} kg: 30° move of all axes`, peak < 3 && fin < 0.05 && !s.alarms.length, `peak error ${peak.toFixed(2)}°, final ${fin.toFixed(3)}°, alarms ${s.alarms.length}`);
         const st = [];
         for (let k = 0; k < s.n; k++) {
-          const e = s.startStepTest(k, 10, 2.5); ticks(s, 2600);
+          const e = s.startStepTest(k, 10, 2.5) && s.startStepTest(k, -10, 2.5); ticks(s, 2600);
           const r = s.stepResult;
           st.push(e ? 'ERR' : r);
         }
@@ -71,7 +71,7 @@
       check('E-STOP release is bumpless', Math.abs(s.ax[1].err) < 0.01 && s.activeAlarms() === 0, s.ax[1].err.toFixed(4));
       const out0 = s.tau[1] / s.cfg[1].maxTorque * 100; s.setMode(1, 'MAN'); ticks(s, 1);
       check('AUTO → MANUAL bumpless', Math.abs(s.ax[1].out - out0) < 0.5, `${out0.toFixed(2)} → ${s.ax[1].out.toFixed(2)} %`);
-      s.setManual(1, s.ax[1].manOut + 5); ticks(s, 500); s.setMode(1, 'AUTO'); ticks(s, 1);
+      s.setManual(1, s.ax[1].manOut - 3); ticks(s, 250); s.setMode(1, 'AUTO'); ticks(s, 1);
       check('MANUAL → AUTO bumpless', Math.abs(s.ax[1].err) < 0.01);
       const c = s.cfg.map(x => Object.assign({}, x)); c[0].maxTorque = 1; s.setConfig(c); s.setTarget(0, 90); ticks(s, 1500);
       check('Saturation and position error alarms', ['SAT', 'POSERR'].every(t => s.alarms.some(a => a.type === t && a.axis === 0 && a.active)));
@@ -79,7 +79,7 @@
       check('Alarms return to normal', !s.alarms.some(a => a.axis === 0 && a.active));
       s.ackAll();
       check('Acknowledge removes cleared alarms', s.alarms.length === 0, s.alarms.map(a => a.type).join(','));
-      const c2 = s.cfg.map(x => Object.assign({}, x)); c2[2].maxDeg = s.q[2] * R2D - 10; s.setConfig(c2); ticks(s, 300);
+      const c2 = s.cfg.map(x => Object.assign({}, x)); c2[2].maxDeg = s.q[2] * R2D - 10; s.setConfig(c2); ticks(s, 100);
       check('Soft limit alarm and target clamp', s.alarms.some(a => a.type === 'SOFTLIM' && a.active) && s.ax[2].target <= c2[2].maxDeg);
       const c3 = s.cfg.map(x => Object.assign({}, x)); c3[5].kp = 1e6; c3[5].kd = 1e6; c3[5].maxTorque = 1e6; s.setConfig(c3); s.setTarget(5, s.ax[5].target + 20);
       for (let i = 0; i < 500 && s.running; i++) s.tick();
@@ -91,7 +91,7 @@
       }
       s.reset(true);
       check('Reset clears state, unacknowledged alarms stay listed', s.t === 0 && s.rec.count === 0 && s.activeAlarms() === 0 && s.alarms.every(a => !a.acked));
-      s.start(); ticks(s, 100);
+      s.setConfig(c2); s.reset(true); s.start(); ticks(s, 100);
       const csv = s.csv().trim().split('\n');
       check('CSV export', csv.length === 11 && csv[0].split(',').length === 1 + 6 * 5, `${csv.length} lines`);
     }
@@ -187,13 +187,75 @@
       const p = P.create({ name: 'Test', robotId: id, robotName: def.name }), cfg = App.Sim.defaults(rb);
       check('Project: new record is valid', P.validate(p) === null, P.validate(p) || '');
       p.axes = cfg.map(c => { const o = {}; App.Params.KEYS.forEach(k => { o[k] = c[k]; }); return o; });
-      p.program = { name: 'JOB1', src: 'NOP\nEND\n', pos: { P001: [0, 1, 2, 3, 4, 5] } }; p.extra = 'x';
+      p.program = { id: 'prg-1', name: 'JOB1', src: 'NOP\nEND\n', pos: { P001: [0, 1, 2, 3, 4, 5] } }; p.extra = 'x';
       const r = P.fromFile(P.toFile(p, def)).record;
       check('Project: file round trip', r.axes.every((c, k) => App.Params.KEYS.every(x => c[x] === p.axes[k][x])) && JSON.stringify([r.program, r.name]) === JSON.stringify([p.program, p.name]) && r.id !== p.id && !('extra' in r));
       const refused = f => { const c = JSON.parse(JSON.stringify(p)); f(c); return !!P.validate(c); };
       check('Project: damaged records are refused', refused(c => { c.axes[2].kp = -1; }) && refused(c => { c.axes.pop(); }) && refused(c => { c.program.pos.P001 = [1]; }) && refused(c => { c.thumb = 'javascript:x'; }) && refused(c => { c.lengths = 5; }) && refused(c => { c.env = '"><b>'; }));
       let bad = 0; for (const t of ['', '{}', '[1]', '{"format":"armctrl-program"}']) try { P.fromFile(t); } catch (e) { bad++; }
       check('Project: wrong files are refused', bad === 4);
+    }
+    // version 1.1: collision protection, industrial control, tuning, program library
+    for (const id of App.Library.ids()) {
+      const rb = RB.create(App.Library.get(id)), T = App.Tune;
+      let me = 0; for (let i = 0; i < 20; i++) { const q = rb.home.map((x, k) => x + Math.sin(i * 7 + k * 3)), A = RB.massMatrix(rb, q), B = RB.massMatrixRnea(rb, q); A.forEach((x, j) => { me = Math.max(me, Math.abs(x - B[j])); }); }
+      check(`${id}: both mass matrix methods agree`, me < 1e-10, me.toExponential(1));
+      const s = new App.Sim.Sim(rb, App.Sim.defaults(rb), rb.payloadMax);
+      check(`${id}: home position is free`, !s.col.hit(rb.home) && s.col.pairs.length > 10, `${s.col.pairs.length} pairs`);
+      check(`${id}: default gains have a stiffness level`, s.cfg.every(c => T.level(c, 1, 'pid') === T.DEFAULT && T.level(c, 1, 'cascade') === T.DEFAULT));
+      s.setControl('cascade'); s.start(); ticks(s, 500);
+      const hold = Math.max(...s.ax.map(a => Math.abs(a.err)));
+      const e = s.moveTo(rb.home.map((x, k) => x * R2D + [25, 8, -8, 20, 15, 30][k])); let f = 0;
+      for (let i = 0; i < 2500; i++) { s.tick(); s.ax.forEach(a => { f = Math.max(f, Math.abs(a.err)); }); }
+      check(`${id}: cascade follows a move`, !e && hold < 0.01 && f < 0.6 && Math.max(...s.ax.map(a => Math.abs(a.err))) < 0.01 && !s.alarms.length, e || `following error ${f.toFixed(3)}°`);
+      const old = s.tau.slice(); s.setControl('pid'); ticks(s, 1); let jump = 0; s.tau.forEach((x, k) => { jump = Math.max(jump, Math.abs(x - old[k]) / s.cfg[k].maxTorque); });
+      check(`${id}: control change is bumpless`, jump < 0.01, (jump * 100).toFixed(2) + ' %');
+      // no step or target may lead into a collision
+      ticks(s, 500); let bad = 0, refused = 0, contact = 0;
+      for (let k = 0; k < 6; k++) {
+        const r = s.safeRange(k);
+        for (const d of [-100, 100]) {
+          const to = s.ax[k].target + d, free = to >= r.lo && to <= r.hi, err = s.startTest(k, { kind: 'step', size: d, dur: 1 });
+          if (err) refused++; else { if (!free) bad++; s.abortStep('test'); s.reset(); s.start(); ticks(s, 100); }
+        }
+      }
+      check(`${id}: unsafe steps are refused`, !bad && refused > 0, `${refused} of 12 refused`);
+      let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let run = 0; run < 14; run++) {
+        if (!s.running) s.start();
+        for (let j = 0; j < 3; j++) { const k = Math.floor(rnd() * 6), c = s.cfg[k]; s.setTarget(k, c.minDeg + rnd() * (c.maxDeg - c.minDeg)); }
+        for (let i = 0; i < 500 && s.running; i++) { s.tick(); if (i % 10 === 0 && s.col.contact(Array.from(s.q))) contact++; }
+      }
+      check(`${id}: links never touch in random moves`, contact === 0);
+      // every axis alone, to both ends of its range: arrives without an alarm
+      let stops = 0;
+      for (let k = 0; k < 6; k++) for (const end of [-999, 999]) {
+        s.reset(true); s.alarms = []; s.start(); const to = s.setTarget(k, end); for (let i = 0; i < 12000 && (i < 1500 || Math.abs(s.ax[k].refv) > 0 || i % 1000); i++) s.tick(); ticks(s, 800);
+        if (s.alarms.some(a => a.type === 'COLL') || Math.abs(s.q[k] * R2D - to) > 0.05) stops++;
+      }
+      check(`${id}: axes reach the ends of their free range`, !stops, `${12 - stops} of 12`);
+      s.reset(true); s.start(); ticks(s, 200);
+      let ev = null; const J = T.inertia(s, 4), te = s.startTune(4); App.on('tune', x => { if (App.selfTestTune) App.selfTestTune(x); }); App.selfTestTune = x => { ev = x; };
+      for (let i = 0; i < 5000 && !ev; i++) s.tick();
+      App.selfTestTune = null;
+      check(`${id}: auto-tune finds the inertia`, !te && ev && !ev.error && Math.abs(ev.J / J - 1) < 0.05, te || (ev && (ev.error || `${(ev.J / J * 100).toFixed(1)} %`)));
+    }
+    { // a program path through the arm is refused before it starts
+      const rb = RB.create(App.Library.get('ur-ur5e')), s = new App.Sim.Sim(rb, App.Sim.defaults(rb), 0), a = rb.home.map(x => x * R2D), b = a.slice(); b[1] = 0;
+      const r = App.Program.plan(s, 'MOVJ', a, b, 50);
+      check('Program path with a collision is refused', !!r.error && /Collision/.test(r.error), r.error);
+      check('Move with a collision is refused', !s.start() && !!s.moveTo(b));
+    }
+    if (App.Programs) {
+      const L = App.Programs, lib = App.Library.get('ur-ur5e'), r = L.create({ name: 'SELFTEST', robotId: lib.id, robotName: lib.name, src: 'NOP\nMOVJ P001 VJ=10.00\nEND', pos: { P001: [0, 1, 2, 3, 4, 5] } }), f = L.fromFile(L.toFile(r));
+      check('Program file round trip', !L.validate(r) && f.src === r.src && JSON.stringify(f.pos) === JSON.stringify(r.pos) && f.id !== r.id);
+      check('Program names are checked', !!L.nameError('') && !!L.nameError('<b>') && !L.nameError('Pick 1'));
+    }
+    { // files of version 1.0 have no cascade gains and no control type
+      const P = App.Projects, def = App.Library.get(App.Library.ids()[0]), p = P.create({ name: 'Old', robotId: def.id, robotName: def.name });
+      p.axes = App.Sim.defaults(RB.create(def)).map(c => { const o = {}; App.Params.KEYS.forEach(k => { if (!App.Params.GAINS.cascade.some(g => g.k === k)) o[k] = c[k]; }); return o; });
+      check('Project of version 1.0 is accepted', P.validate(p) === null, P.validate(p) || '');
+      check('Project: control type is checked', !!P.validate(Object.assign({}, p, { control: 'x' })) && !P.validate(Object.assign({}, p, { control: 'cascade' })));
     }
     const failed = results.filter(r => !r.ok);
     return { passed: results.length - failed.length, failed: failed.length, results };

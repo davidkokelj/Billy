@@ -1,4 +1,4 @@
-// Left window: model tree with part properties, and the "Simulation run" panel (axes, results, replay, tool path).
+// Left window: model tree with part properties, and the "Simulation run" panel (replay, tool path).
 'use strict';
 (function () {
   const { fmt, esc, D, R2D, clamp } = App;
@@ -19,7 +19,7 @@
 
   // ==================== model tree ====================
   const N = 6, TOOL = 6;
-  const T = { el: null, tree: null, body: null, cur: 'root', open: new Set(['root']), links: null, treeHtml: '', bodyHtml: '', hints: {}, building: false };
+  const T = { el: null, tree: null, body: null, cur: 'root', open: new Set(['root']), links: null, treeHtml: '', bodyHtml: '', hints: {}, building: false, adv: false };
   const drafts = new Map(); // 'part:field' -> text as typed; part -1 = base, 0..5 = links, 6 = tool
   let note = '', noteErr = false, busy = false, applying = false;
 
@@ -198,8 +198,11 @@
     if (p === -1) return lock + geometry(0);
     if (p === TOOL) return lock + group('payload', 'Payload', payload())
       + group('tcp', 'Tool point position', ro('X', '—', 'tr-tcp0') + ro('Y', '—', 'tr-tcp1') + ro('Z', '—', 'tr-tcp2') + '<div class="hint tr-pad">measured from the base origin</div>');
-    return lock + geometry(p + 1) + App.Params.GROUPS.map(g => group(g.id, g.title,
-      g.fields.map(f => field(`${p}:${f.k}`, f.l, f.u, f.hint ? f.hint(sim.hw[p]) : '')).join(''))).join('');
+    return lock + geometry(p + 1) + App.Params.GROUPS.map(g => {
+      const F = g.fields.map(f => field(`${p}:${f.k}`, f.l, f.u, f.hint ? f.hint(sim.hw[p]) : ''));
+      if (g.id === 'dynamics') return group(g.id, g.title, `${F[0]}<details class="tr-adv"${T.adv ? ' open' : ''}><summary>Advanced</summary>${F.slice(1).join('')}</details>`);
+      return group(g.id, g.title, F.join('') + (g.id === 'motion' ? ro('Free range now', '—', 'tr-safe') + '<div class="hint tr-pad" id="tr-safeH"></div>' : ''));
+    }).join('');
   }
 
   function renderProps() {
@@ -224,7 +227,7 @@
       const n = keep && T.body.querySelector(`input[data-k="${keep.k}"]`);
       if (n) { n.focus({ preventScroll: true }); n.setSelectionRange(keep.s, keep.e); }
     } else sync(false);
-    liveTcp();
+    liveTcp(); liveRange();
   }
 
   // writes values, errors and marks into the existing inputs; force: also into the focused one
@@ -232,7 +235,7 @@
     if (!ready()) return;
     const eng = isEng(), pend = pendingKeys(), E = validateDrafts(pend), p = partOf(T.cur);
     T.body.querySelectorAll('input[data-k]').forEach(inp => {
-      const key = inp.dataset.k, row = inp.closest('.tr-f'), v = eng && drafts.has(key) ? drafts.get(key) : show(current(key));
+      const key = inp.dataset.k, row = inp.closest('.tr-f'), v = eng && drafts.has(key) ? drafts.get(key) : show(key.endsWith(':length') ? +current(key).toFixed(2) : current(key));
       if ((force || inp !== document.activeElement) && inp.value !== v) inp.value = v;
       const err = eng ? E[key] : null;
       inp.parentElement.classList.toggle('bad', !!err);
@@ -241,6 +244,7 @@
       row.classList.toggle('tr-er', !!err);
       setText(row.querySelector('.hint'), err || T.hints[key] || '');
     });
+    const adv = T.body.querySelector('.tr-adv'); if (adv) adv.classList.toggle('tr-ed', !!adv.querySelector('.tr-f.tr-ed'));
     const here = pend.filter(k => inPart(k, p)).length, other = pend.length - here, bad = Object.keys(E).length;
     setOff(T.head.ok, !eng || !pend.length);
     setOff(T.head.no, !here);
@@ -287,7 +291,7 @@
       try {
         const def = App.Session.getDef(rb.id) || rb.def;
         const d = App.Sim.defaults(App.Robot.create(App.Design.apply(def, wantedLengths())));
-        axes.forEach(k => App.Params.KEYS.forEach(f => drafts.set(`${k}:${f}`, show(d[k][f]))));
+        axes.forEach(k => App.Params.GROUPS.forEach(g => g.fields.forEach(f => drafts.set(`${k}:${f.k}`, show(d[k][f.k])))));
       } catch (e) { console.error(e); App.toast('The default values could not be calculated: ' + e.message, 'error'); }
     }
     purge();
@@ -300,6 +304,7 @@
     if (!T.body.querySelector(`input[data-k="${key}"]`)) pick(idOf(split(key)[0]));
     const i = T.body.querySelector(`input[data-k="${key}"]`); if (!i) return;
     i.closest('section.g').classList.remove('cl');
+    const adv = i.closest('details'); if (adv) adv.open = true;
     i.focus(); i.select();
   }
   async function apply() {
@@ -348,6 +353,15 @@
     for (let i = 0; i < 3; i++) setText(document.getElementById('tr-tcp' + i), p ? fmt(p[i] * 1000, 1) + ' mm' : '—');
   }
 
+  // collision-free range of the selected axis; calculated once per position, see App.Control.range
+  function liveRange(now) {
+    const p = partOf(T.cur), n = document.getElementById('tr-safe');
+    if (!n || !ready() || !(p >= 0 && p < N) || !T.el.clientWidth || !(now || App.Control.atRest())) return;
+    const r = App.Control.range(p); if (!r) return;
+    setText(n, `${deg(r.lo)} … ${deg(r.hi)}`);
+    setText(document.getElementById('tr-safeH'), r.loWhy === r.hiWhy ? `both ends: ${r.loWhy}` : `minimum: ${r.loWhy}; maximum: ${r.hiWhy}`);
+  }
+
   function buildTree(el) {
     T.el = el; T.closed = {};
     el.classList.add('tr-box');
@@ -376,6 +390,7 @@
     T.head.def.addEventListener('click', restoreDefaults);
     T.body.addEventListener('click', e => { if (e.target.closest('[data-act=login]')) App.Shell.requireEng(); });
     T.body.addEventListener('input', onInput);
+    T.body.addEventListener('toggle', e => { if (!T.building && e.target.isConnected && e.target.classList.contains('tr-adv')) T.adv = e.target.open; }, true); // toggle does not bubble
     T.body.addEventListener('focusout', () => { if (T.building || busy) return; purge(); sync(true); renderTree(); });
     T.body.addEventListener('keydown', e => {
       if (!e.target.dataset.k) return;
@@ -402,57 +417,29 @@
   const refreshTree = () => { renderTree(); renderProps(); };
 
   // ==================== simulation run ====================
-  const R = { el: null, $: {}, cells: [], drag: false };
+  const R = { el: null, $: {} };
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 5];
 
   function buildRun(el) {
     R.el = el;
     el.classList.add('tr-box');
-    const slider = id => `<input type="range" id="${id}" step="0.1" aria-label="${id === 'tr-spS' ? 'Setpoint' : 'Output'}">`;
-    const ro = (l, id) => `<div class="tr-ro"><span>${l}</span><b id="${id}">—</b></div>`;
     el.innerHTML = `
       <div class="tr-empty hint">No simulation is open.</div>
       <div class="tr-run">
-        <section class="g"><h4>Status</h4>${ro('State', 'tr-state')}${ro('Simulation time', 'tr-time')}${ro('Active alarms', 'tr-alm')}${ro('Following error', 'tr-err')}</section>
-        <section class="g"><h4>Axes</h4>
-          <table class="tr-ax"><thead><tr><th>Axis</th><th class="n">Position °</th><th class="n">Target °</th><th class="n">Speed °/s</th></tr></thead><tbody id="tr-axb"></tbody></table>
-          <div class="hint tr-pad" id="tr-noax">Select an axis to change its setpoint.</div>
-          <div class="tr-ctl" id="tr-ctl">
-            <div class="tr-cr"><b id="tr-cn"></b><div class="seg" id="tr-mode"><button class="sm" data-m="AUTO">AUTO</button><button class="sm man" data-m="MAN">MANUAL</button></div></div>
-            <div class="tr-cr" id="tr-spR">${slider('tr-spS')}<div class="in sm"><input id="tr-spN" type="text" inputmode="decimal" autocomplete="off" aria-label="Setpoint"><span class="u">°</span></div></div>
-            <div class="tr-cr" id="tr-ouR">${slider('tr-ouS')}<div class="in sm"><input id="tr-ouN" type="text" inputmode="decimal" autocomplete="off" aria-label="Output"><span class="u">%</span></div></div>
-            <div class="hint" id="tr-cH"></div>
-          </div></section>
-        <section class="g"><h4>Results</h4><div class="tr-res">
-          <button data-w="trend">${App.icon('chart')}Trend</button><button data-w="step">${App.icon('stepresp')}Step response</button>
-          <button data-w="digital">${App.icon('table')}Digital values</button><button data-w="alarms">${App.icon('alarm')}Alarms &amp; events</button></div></section>
         <section class="g"><h4>Replay</h4><div class="tr-ctl">
-          <div class="tr-cr"><button class="sm" id="tr-rpB">Start replay</button><button class="tr-ib" id="tr-rpP"></button>
-            <select id="tr-rpV" title="Replay speed" aria-label="Replay speed">${SPEEDS.map(v => `<option value="${v}"${v === 1 ? ' selected' : ''}>${v}×</option>`).join('')}</select></div>
+          <button class="tr-big" id="tr-rpB"></button>
+          <div class="tr-time"><b id="tr-rpT">0.00 s</b><span id="tr-rpE"></span></div>
           <input type="range" id="tr-rpS" min="0" max="1" step="0.01" value="0" aria-label="Replay time">
-          <div class="hint" id="tr-rpT"></div></div></section>
+          <div class="tr-cr"><button class="tr-play" id="tr-rpP"></button>
+            <label class="tr-sel">Speed <select id="tr-rpV">${SPEEDS.map(v => `<option value="${v}"${v === 1 ? ' selected' : ''}>${v}×</option>`).join('')}</select></label></div>
+          <div class="hint" id="tr-rpH"></div></div></section>
         <section class="g"><h4>Tool path</h4><div class="tr-ctl">
-          <div class="tr-cr"><label><input type="checkbox" id="tr-tlC" checked> Show the path</label>
-            <select id="tr-tlL" title="Length of the path" aria-label="Length of the path"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="120">120 s</option></select>
-            <button class="sm" id="tr-tlX">Clear</button></div></div></section>
+          <label class="tr-chk"><input type="checkbox" id="tr-tlC" checked> Show the path of the tool</label>
+          <div class="tr-cr"><label class="tr-sel">Length <select id="tr-tlL"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="120">120 s</option></select></label>
+            <button id="tr-tlX">Clear</button></div></div></section>
       </div>`;
     el.querySelectorAll('[id]').forEach(n => { R.$[n.id.slice(3)] = n; });
     const $ = R.$;
-    // the row's cells are updated live, so clicks are handled on the table body
-    const pickRow = e => { const tr = e.target.closest('tr[data-k]'); if (tr) App.Shell.select(+tr.dataset.k); return !!tr; };
-    $.axb.addEventListener('click', pickRow);
-    $.axb.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && pickRow(e)) { e.preventDefault(); e.stopPropagation(); } });
-    el.querySelectorAll('[data-w]').forEach(b => b.addEventListener('click', () => App.Shell.openWindow('bottom', b.dataset.w)));
-
-    $.mode.addEventListener('click', e => {
-      const b = e.target.closest('button'), k = selAxis(); if (!b || k < 0) return;
-      const s = st().sim; if (s.ax[k].mode === b.dataset.m) return;
-      s.setMode(k, b.dataset.m); App.emit('changed'); renderCtl();
-    });
-    ['pointerup', 'pointercancel'].forEach(ev => window.addEventListener(ev, () => { R.drag = false; }));
-    bindValue($.spS, $.spN, (s, k, v) => s.setTarget(k, v), (s, k) => s.ax[k].target);
-    bindValue($.ouS, $.ouN, (s, k, v) => s.setManual(k, v), (s, k) => s.ax[k].manOut);
-
     $.rpB.addEventListener('click', () => (replay ? exitReplay() : enterReplay()));
     $.rpP.addEventListener('click', () => {
       if (!replay) return;
@@ -465,86 +452,11 @@
     $.tlL.addEventListener('change', () => { trail.secs = +$.tlL.value; trimTrail(); pushTrail(); });
     $.tlX.addEventListener('click', clearTrail);
   }
-  // slider + number of one live value; the number is committed by Enter or leaving the field
-  function bindValue(sl, nb, set, get) {
-    const text = (s, k) => String(+get(s, k).toFixed(1));
-    sl.addEventListener('pointerdown', () => { R.drag = true; });
-    sl.addEventListener('input', () => { const s = st().sim, k = selAxis(); if (k < 0) return; set(s, k, +sl.value); nb.value = text(s, k); });
-    sl.addEventListener('change', () => { R.drag = false; if (selAxis() >= 0) App.emit('changed'); renderCtl(); });
-    nb.addEventListener('change', () => {
-      const s = st().sim, k = selAxis(); if (k < 0) return;
-      const v = num(nb.value);
-      if (Number.isFinite(v) && nb.value !== text(s, k)) { set(s, k, v); App.emit('changed'); }
-      nb.value = text(s, k); renderCtl();
-    });
-    nb.addEventListener('blur', () => { const k = selAxis(); if (k >= 0) nb.value = text(st().sim, k); });
-    nb.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' && e.key !== 'Escape') return;
-      const k = selAxis(); if (e.key === 'Escape' && k >= 0) nb.value = text(st().sim, k);
-      e.preventDefault(); e.stopPropagation(); nb.blur();
-    });
-  }
-  const selAxis = () => { const { sim, sel } = st(); return sim && sel >= 0 && sel < sim.n && Number.isInteger(sel) ? sel : -1; };
-
-  function renderRows() {
-    if (!R.el) return;
-    const { rb, sim } = st();
-    R.cells = [];
-    if (!rb || !sim) { R.$.axb.innerHTML = ''; return; }
-    R.$.axb.innerHTML = rb.joints.map((j, k) => `<tr data-k="${k}" tabindex="0" title="${esc(j.name || 'J' + (k + 1))}"><td>J${k + 1}</td><td class="n"></td><td class="n"></td><td class="n"></td></tr>`).join('');
-    R.cells = Array.from(R.$.axb.rows).map(r => ({ row: r, c: r.cells }));
-    markRow();
-  }
-  function markRow() {
-    const k = selAxis();
-    R.cells.forEach((r, i) => { r.row.classList.toggle('tr-on', i === k); r.row.setAttribute('aria-selected', String(i === k)); });
-  }
-  function renderCtl() {
-    if (!R.el) return;
-    const k = selAxis(), $ = R.$, s = st().sim;
-    $.ctl.hidden = k < 0; $.noax.hidden = k >= 0;
-    if (k < 0) return;
-    const a = s.ax[k], c = s.cfg[k], man = a.mode === 'MAN', n = st().rb.n === N ? jointName(k) : '';
-    setText($.cn, `J${k + 1}${n ? ' ' + n : ''}`);
-    $.mode.querySelectorAll('button').forEach(b => { const on = b.dataset.m === a.mode; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-    $.spR.hidden = man; $.ouR.hidden = !man;
-    const off = !!(s.ext || s.estop || a.step), other = R.ctlK !== k; // another axis: overwrite the focused field too
-    R.ctlK = k;
-    const val = (sl, nb, lo, hi, v, dis) => {
-      if (sl.min !== String(lo)) sl.min = lo;
-      if (sl.max !== String(hi)) sl.max = hi;
-      setOff(sl, dis); setOff(nb, dis);
-      nb.parentElement.classList.toggle('dis', dis);
-      const t = String(+v.toFixed(1));
-      if (!R.drag && sl.value !== t) sl.value = t;
-      if ((other || nb !== document.activeElement) && nb.value !== t) nb.value = t;
-    };
-    if (man) val($.ouS, $.ouN, -100, 100, a.manOut, !!s.estop);
-    else val($.spS, $.spN, c.minDeg, c.maxDeg, a.target, off);
-    setText($.cH, s.estop ? 'Release the E-STOP to change the setpoint.' : s.ext ? 'The program controls the setpoints.' : a.step ? 'A step test is running.'
-      : man ? 'Constant motor output, no position control.' : `Soft limits ${deg(c.minDeg)} … ${deg(c.maxDeg)}`);
-  }
   function renderRun() {
     if (!R.el) return;
-    const s = st().sim, $ = R.$;
+    const s = st().sim;
     R.el.classList.toggle('tr-none', !s);
-    if (!s) return;
-    const state = replay ? 'Replay' : s.estop ? 'E-STOP' : s.running ? (s.ext ? 'Program' : 'Running') : 'Stopped';
-    setText($.state, state);
-    const cls = 'tr-s-' + state.toLowerCase(); if ($.state.className !== cls) $.state.className = cls;
-    setText($.time, App.fmtTime(s.t));
-    const al = s.activeAlarms();
-    setText($.alm, al ? String(al) : 'None'); $.alm.classList.toggle('tr-red', al > 0);
-    let w = 0, we = 0;
-    for (let k = 0; k < s.n; k++) { const e = s.ax[k].mode === 'AUTO' ? Math.abs(s.ax[k].ref - s.q[k] * R2D) : 0; if (e > we) { we = e; w = k; } }
-    setText($.err, we < 0.0005 ? '0.000°' : `J${w + 1}  ${fmt(we, 3)}°`);
-    R.cells.forEach((r, k) => {
-      if (k >= s.n) return;
-      setText(r.c[1], fmt(replay && replay.q ? replay.q[k] : s.q[k] * R2D, 1));
-      setText(r.c[2], replay ? '—' : s.ax[k].mode === 'MAN' ? 'MAN' : fmt(s.ax[k].target, 1));
-      setText(r.c[3], replay ? '—' : fmt(s.qd[k] * R2D, 1));
-    });
-    renderCtl(); renderReplay();
+    if (s) renderReplay();
   }
 
   // ---------- replay ----------
@@ -573,16 +485,21 @@
   function renderReplay() {
     if (!R.el) return;
     const $ = R.$, s = st().sim, r = replay, rng = s ? s.recRange() : null, can = !!s && !s.running && !!rng;
-    setText($.rpB, r ? 'Exit replay' : 'Start replay'); $.rpB.classList.toggle('on', !!r); setOff($.rpB, !r && !can);
+    const big = r ? 'close' : 'replay';
+    if (R.bigIcon !== big) { R.bigIcon = big; $.rpB.innerHTML = `${App.icon(big)}<span>${r ? 'Exit replay' : 'Start replay'}</span>`; $.rpB.classList.toggle('pri', !r); }
+    setOff($.rpB, !r && !can);
     const ic = r && r.playing ? 'pause' : 'play';
-    if (R.playIcon !== ic) { R.playIcon = ic; $.rpP.innerHTML = App.icon(ic); $.rpP.title = ic === 'pause' ? 'Pause' : 'Play'; $.rpP.setAttribute('aria-label', $.rpP.title); }
+    if (R.playIcon !== ic) { R.playIcon = ic; $.rpP.innerHTML = `${App.icon(ic)}<span>${ic === 'pause' ? 'Pause' : 'Play'}</span>`; }
     setOff($.rpP, !r); setOff($.rpS, !r);
     if (r) {
       if (+$.rpS.max !== r.t1) $.rpS.max = r.t1;
       if (+$.rpS.min !== r.t0) $.rpS.min = r.t0;
       $.rpS.value = r.t;
     }
-    setText($.rpT, r ? `${fmt(r.t, 2)} / ${fmt(r.t1, 2)} s` : !rng ? 'Nothing recorded yet. Run the simulation first.' : s.running ? 'Stop the simulation to replay the recording.' : `${fmt(rng[1] - rng[0], 1)} s recorded`);
+    // the readout counts from the beginning of the recording
+    const len = r ? r.t1 - r.t0 : rng ? rng[1] - rng[0] : 0;
+    setText($.rpT, fmt(r ? r.t - r.t0 : 0, 2) + ' s'); setText($.rpE, `of ${fmt(len, 2)} s`);
+    setText($.rpH, r ? '' : !rng ? 'Nothing is recorded yet. Run the simulation first.' : s.running ? 'Stop the simulation to replay the recording.' : '');
   }
   function frameReplay(dt) {
     if (!replay) return;
@@ -628,11 +545,11 @@
       drafts.clear(); note = ''; noteErr = false;
       T.cur = st().rb ? idOf(st().sel) : 'root';
     }
-    readLinks(); refreshTree(); renderRows(); renderRun();
+    readLinks(); refreshTree(); renderRun();
   }
   App.on('robot', onRobot);
   App.on('project', () => {
-    if (!st().sim) { exitReplay(); drafts.clear(); note = ''; noteErr = false; T.links = null; T.cur = 'root'; clearTrail(); renderRows(); renderRun(); }
+    if (!st().sim) { exitReplay(); drafts.clear(); note = ''; noteErr = false; T.links = null; T.cur = 'root'; clearTrail(); renderRun(); }
     else if (!applying) readLinks();
     refreshTree();
   });
@@ -643,15 +560,14 @@
     if (ready()) {
       const sel = st().sel;
       if (partOf(T.cur) !== sel) { T.cur = idOf(sel); note = ''; noteErr = false; }
-      if (T.el) { if (T.cur !== 'root') T.open.add('root'); refreshTree(); revealRow(); }
+      if (T.el) { if (T.cur !== 'root') T.open.add('root'); refreshTree(); revealRow(); liveRange(true); }
     }
-    markRow(); renderCtl();
   });
-  App.on('live', () => { if (st().sim) { liveTcp(); renderRun(); } });
+  App.on('live', () => { if (st().sim) { liveTcp(); liveRange(); renderRun(); } });
   App.on('frame', dt => { if (st().sim) { frameReplay(dt); frameTrail(); } });
 
   App.Tree = {
-    build(treeEl, runEl) { buildTree(treeEl); buildRun(runEl); readLinks(); refreshTree(); renderRows(); renderRun(); },
+    build(treeEl, runEl) { buildTree(treeEl); buildRun(runEl); readLinks(); refreshTree(); renderRun(); },
   };
   App.Replay = { get active() { return !!replay; }, exit: exitReplay };
 })();

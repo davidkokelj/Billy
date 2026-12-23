@@ -1,8 +1,8 @@
 # ArmCtrl — robot arm simulator
 
-ArmCtrl simulates and controls 6-axis robot arms in 3D: PID position control at 1 kHz, full
-rigid-body dynamics (Newton–Euler, 2 kHz), robot programs (MOVJ, MOVL, MOVC), step tests,
-trends and alarms. It is plain HTML, CSS and JavaScript with no build step.
+ArmCtrl simulates and controls 6-axis robot arms in 3D: PID or industrial cascade control
+at 1 kHz, rigid-body dynamics at 2 kHz, collision protection, robot programs (MOVJ, MOVL, MOVC),
+auto-tuning, trends and alarms. It is plain HTML, CSS and JavaScript with no build step.
 
 - **Online:** https://davidkokelj.github.io/Billy/
 - **Windows program:** download `ArmCtrl-Setup` (installer) or `ArmCtrl-Portable` (no
@@ -28,15 +28,16 @@ Geometry and masses are approximations from public data, not manufacturer models
 
 ## Workspace
 
-- **Top:** the File button (back to the start screen) and the ribbon: Simulation, View, Analysis, Tools, Help.
-- **Left – Model tree:** every part of the arm, from the base at the top to the tool at the
-  bottom. Click a part (or click it in the 3D view) to change the distance between axes, its
-  weight, friction, limits and PID gains. The green check applies, the red cross discards.
-- **Left – Simulation run:** live state, axes and setpoints, results, replay and tool path.
-- **Right – Simulation control:** start, stop, reset, speed, the robot program, teaching and jogging.
-- **Bottom – Analysis:** trend, step response, digital values, alarms and events.
+- **Top bar:** File (start screen), Save, Programming, View, Help, user level and E-STOP.
+- **Left – Model tree:** every part of the arm from the base to the tool. Click a part (or click it
+  in the 3D view) to change its length, weight, friction and limits.
+- **Left – Simulation run:** replay and tool path.
+- **Right – Simulation control:** start, stop, reset, speed; run a program; move the axes.
+- **Bottom – Trend, Tuning, Alarms.**
+- **Programming:** the program library and editor, docked in the window or in its own window.
 
-Every window can be hidden, resized with its divider, or floated. **View ▸ Reset layout** restores the default.
+Every window can be minimised to the edge of the screen, resized with its divider, or floated.
+**View ▸ Reset window layout** restores the default.
 
 | Key | Action |
 |---|---|
@@ -46,14 +47,41 @@ Every window can be hidden, resized with its divider, or floated. **View ▸ Res
 | Ctrl+N / Ctrl+O | New simulation / start screen |
 | F6 / Home | Fit the robot / home view |
 
+## Collision protection
+
+ArmCtrl calculates the distance between the links, the base and the floor and never lets them touch.
+Setpoints stop at the last free position, step tests and programs that would end in a collision are
+refused with the reason, and any other motion is braked in time (alarm "Motion stopped").
+
+## Control and tuning
+
+| Control type | Structure |
+|---|---|
+| PID | one loop from the position error to the torque |
+| Industrial cascade | position loop (P) → speed loop (PI) → torque, with speed and model feedforward |
+
+Industrial robots use the cascade. **Auto-tune** moves an axis a few degrees, measures inertia,
+friction and gravity load, and calculates the gains for the chosen stiffness (1 soft … 10 stiff), as
+servo drives do. The step or move test shows the result next to the previous one.
+
+## Recording and export
+
+**Trend** records all axes at once: position, setpoint, error, speed, torque and output. **Export**
+offers the axes, signals and the file type (PDF, CSV, …).
+
 ## User levels
 
-**Operator** (default) can run simulations and programs, change setpoints and modes, jog, save
-and export. **Engineer** can also change the robot, its parameters and the program, run step
-tests and import models. The engineer password is chosen at the first login and stored salted and
-hashed on that computer only. It prevents accidental changes; it is not a security barrier.
+**Operator** (default) can run simulations and programs, move axes, record, save and export.
+**Engineer** can also change the robot, tune it, edit programs and import models. The engineer
+password is chosen at the first login and stored salted and hashed on that computer only. It prevents
+accidental changes; it is not a security barrier.
 
-## Robot programs
+## Programming
+
+Programs are kept in a library on the computer, so there is no need to look for files: find a program by
+name or search the text of all programs. The editor marks errors while typing. **Separate window** moves
+it to its own window, for example on a second monitor; it stays connected to the simulator.
+The Windows installer also adds the shortcut **ArmCtrl Programming**, which opens only this window.
 
 | Instruction | Meaning |
 |---|---|
@@ -75,7 +103,7 @@ has 3 axes and is only used by the self-test.
 
 ## Where data is stored
 
-Everything stays on your computer: simulations and imported models in IndexedDB, window layout and
+Everything stays on your computer: simulations, programs and imported models in IndexedDB, window layout and
 password hash in localStorage. Clearing the site data deletes them, so use **Export** for backups.
 The website and the Windows program keep separate data.
 
@@ -88,5 +116,6 @@ npm run dist                   # build the .exe files into dist/
 ```
 
 Pushing a tag such as `v1.0.0` builds the .exe files on GitHub and attaches them to a release
-([workflow](.github/workflows/desktop.yml)). The module contract is in [docs/SPEC.md](docs/SPEC.md).
-**Tools ▸ Self-test** checks dynamics, control, kinematics, programs and the project format on every built-in robot.
+([workflow](.github/workflows/desktop.yml)). The module contract is in
+[docs/SPEC.md](docs/SPEC.md) and [docs/SPEC-1.1.md](docs/SPEC-1.1.md).
+**Help ▸ Self-test** checks dynamics, control, kinematics, programs and the project format on every built-in robot.

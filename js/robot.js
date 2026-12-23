@@ -119,7 +119,46 @@
     return rnea(rb, q, z, z, G, new Array(rb.n).fill(0));
   }
   function bias(rb, q, qd, out) { const z = new Array(rb.n).fill(0); return rnea(rb, q, qd, z, G, out || new Array(rb.n).fill(0)); }
+  // joint-space inertia matrix from composite rigid bodies (one pass; see massMatrixRnea for the reference method)
   function massMatrix(rb, q) {
+    const B = rb.bodies, nb = B.length, n = rb.n, dyn = rb.dyn, T = fk(rb, q), Mm = new Float64Array(n * n);
+    const S = rb.scratch && rb.scratch.length === nb * 10 ? rb.scratch : (rb.scratch = new Float64Array(nb * 10)); // m, m c (3), inertia about the world origin (6)
+    for (let i = 0; i < nb; i++) {
+      const R = T[i].R, t = T[i].t, c = dyn.com[i], I = dyn.I[i], m = dyn.m[i], o = i * 10;
+      const x = R[0] * c[0] + R[1] * c[1] + R[2] * c[2] + t[0], y = R[3] * c[0] + R[4] * c[1] + R[5] * c[2] + t[1], z = R[6] * c[0] + R[7] * c[1] + R[8] * c[2] + t[2];
+      // R I
+      const a0 = R[0] * I[0] + R[1] * I[3] + R[2] * I[6], a1 = R[0] * I[1] + R[1] * I[4] + R[2] * I[7], a2 = R[0] * I[2] + R[1] * I[5] + R[2] * I[8];
+      const b0 = R[3] * I[0] + R[4] * I[3] + R[5] * I[6], b1 = R[3] * I[1] + R[4] * I[4] + R[5] * I[7], b2 = R[3] * I[2] + R[4] * I[5] + R[5] * I[8];
+      const c0 = R[6] * I[0] + R[7] * I[3] + R[8] * I[6], c1 = R[6] * I[1] + R[7] * I[4] + R[8] * I[7], c2 = R[6] * I[2] + R[7] * I[5] + R[8] * I[8];
+      S[o] = m; S[o + 1] = m * x; S[o + 2] = m * y; S[o + 3] = m * z;
+      S[o + 4] = a0 * R[0] + a1 * R[1] + a2 * R[2] + m * (y * y + z * z);  // xx
+      S[o + 5] = b0 * R[3] + b1 * R[4] + b2 * R[5] + m * (x * x + z * z);  // yy
+      S[o + 6] = c0 * R[6] + c1 * R[7] + c2 * R[8] + m * (x * x + y * y);  // zz
+      S[o + 7] = a0 * R[3] + a1 * R[4] + a2 * R[5] - m * x * y;            // xy
+      S[o + 8] = a0 * R[6] + a1 * R[7] + a2 * R[8] - m * x * z;            // xz
+      S[o + 9] = b0 * R[6] + b1 * R[7] + b2 * R[8] - m * y * z;            // yz
+    }
+    for (let i = nb - 1; i > 0; i--) { const o = i * 10, p = B[i].parent * 10; for (let k = 0; k < 10; k++) S[p + k] += S[o + k]; }
+    const ax = new Array(nb);
+    for (let k = 0; k < n; k++) { const i = rb.dofs[k]; ax[i] = M.mv(T[i].R, B[i].joint.axis); }
+    for (let k = 0; k < n; k++) {
+      const i = rb.dofs[k], a = ax[i], p = T[i].t, o = i * 10, m = S[o], hx = S[o + 1], hy = S[o + 2], hz = S[o + 3];
+      // unit rotation about the axis: velocity of the world origin v = p x a; momentum f = m v + a x h, l = I a + h x v
+      const vx = p[1] * a[2] - p[2] * a[1], vy = p[2] * a[0] - p[0] * a[2], vz = p[0] * a[1] - p[1] * a[0];
+      const fx = m * vx + a[1] * hz - a[2] * hy, fy = m * vy + a[2] * hx - a[0] * hz, fz = m * vz + a[0] * hy - a[1] * hx;
+      const lx = S[o + 4] * a[0] + S[o + 7] * a[1] + S[o + 8] * a[2] + hy * vz - hz * vy;
+      const ly = S[o + 7] * a[0] + S[o + 5] * a[1] + S[o + 9] * a[2] + hz * vx - hx * vz;
+      const lz = S[o + 8] * a[0] + S[o + 9] * a[1] + S[o + 6] * a[2] + hx * vy - hy * vx;
+      for (let j = i; j >= 0; j = B[j].parent) {
+        const d = B[j].dof; if (d < 0) continue;
+        const b = ax[j], r = T[j].t;
+        const v = b[0] * (lx - (r[1] * fz - r[2] * fy)) + b[1] * (ly - (r[2] * fx - r[0] * fz)) + b[2] * (lz - (r[0] * fy - r[1] * fx));
+        Mm[d * n + k] = v; Mm[k * n + d] = v;
+      }
+    }
+    return Mm;
+  }
+  function massMatrixRnea(rb, q) {
     const n = rb.n, Mm = new Float64Array(n * n), z = new Array(n).fill(0), e = new Array(n).fill(0), col = new Array(n).fill(0);
     for (let j = 0; j < n; j++) {
       e.fill(0); e[j] = 1;
@@ -169,5 +208,5 @@
     return out;
   }
 
-  App.Robot = { create, setDynamics, fk, rnea, gravity, bias, massMatrix, cholesky, cholSolve, energy, subtree, G };
+  App.Robot = { create, setDynamics, fk, rnea, gravity, bias, massMatrix, massMatrixRnea, cholesky, cholSolve, energy, subtree, G };
 })();

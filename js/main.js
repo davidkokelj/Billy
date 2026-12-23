@@ -4,7 +4,6 @@
   const { $, esc, R2D, clamp } = App, P = App.Params;
   App.state = { rb: null, sim: null, viewer: null, project: null, sel: 0 };
   const st = App.state;
-  App.selfTest = () => App.sha256('abc') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 
   let dirty = false, imported = [];
   const setDirty = d => { if (dirty !== d) { dirty = d; App.emit('project'); } };
@@ -17,9 +16,9 @@
 
   // ---------- building ----------
   function initialAxes(rb, p) {
-    const defs = App.Sim.defaults(rb);
+    const defs = App.Sim.defaults(rb); // also gives the values that older files don't have
     if (!p.axes) return defs.map((c, k) => { const v = (rb.joints[k].velocity > 0 ? rb.joints[k].velocity : Math.PI) * R2D; return Object.assign(c, { maxSpeed: Math.floor(v * (p.speedPct || 50) / 10 + 1e-6) / 10 }); });
-    const out = defs.map((c, k) => { const o = Object.assign({}, c); P.KEYS.forEach(key => { o[key] = Number(p.axes[k][key]); }); o.mode = 'AUTO'; return o; });
+    const out = defs.map((c, k) => { const o = Object.assign({}, c); P.KEYS.forEach(key => { if (p.axes[k][key] != null) o[key] = Number(p.axes[k][key]); }); o.mode = 'AUTO'; return o; });
     out.forEach((c, k) => {
       const j = rb.joints[k], hw = { lo: j.lo * R2D, hi: j.hi * R2D, vel: (j.velocity > 0 ? j.velocity : Math.PI) * R2D };
       P.FIELDS.forEach(f => { const e = P.validate(f.k, c[f.k], c, hw); if (e) throw new Error(`J${k + 1}, ${f.l}: ${e}`); });
@@ -35,6 +34,7 @@
     try {
       rb = App.Robot.create(App.Design.apply(base, p.lengths));
       s = new App.Sim.Sim(rb, initialAxes(rb, p), p.payload || 0);
+      s.setControl(p.control || 'pid');
     } catch (e) { console.error(e); App.toast('The simulation could not be opened: ' + e.message, 'error', 8000); return false; }
     if (App.Replay.active) App.Replay.exit();
     detach();
@@ -54,6 +54,7 @@
     const p = st.project, old = st.sim;
     if (!old) return 'No simulation is open.';
     try {
+      if (ch.control != null && !['pid', 'cascade'].includes(ch.control)) return 'The control type is not known.';
       const axes = ch.axes ? ch.axes.map(c => Object.assign({}, c)) : old.cfg.map(c => Object.assign({}, c));
       if (ch.payload != null && !(ch.payload >= 0 && ch.payload <= 1000)) return 'The payload must be between 0 and 1000 kg.';
       for (let k = 0; k < axes.length; k++) for (const f of P.FIELDS) { const e = P.validate(f.k, axes[k][f.k], axes[k], old.hw[k]); if (e) return `J${k + 1}, ${f.l}: ${e}`; }
@@ -62,9 +63,9 @@
         const rb = App.Robot.create(App.Design.apply(getDef(p.robotId), ch.lengths));
         const s = new App.Sim.Sim(rb, axes, payload), cam = Object.assign({}, st.viewer.cam, { tgt: st.viewer.cam.tgt.slice() });
         if (App.Replay.active) App.Replay.exit();
-        const prog = App.Control.getProgram();
         if (App.Control.runner.active()) App.Control.runner.abort('model changed');
-        detach();
+        const prog = App.Control.getProgram();
+        detach(); s.setControl(ch.control || old.control);
         // same pose, held by the drives
         for (let k = 0; k < s.n; k++) {
           const q = clamp(old.q[k] * R2D, axes[k].minDeg, axes[k].maxDeg);
@@ -78,12 +79,14 @@
         s.log('EVENT', -1, 'Arm geometry changed');
         App.emit('robot');
       } else {
+        if (ch.control) old.setControl(ch.control);
         if (ch.axes) {
           axes.forEach((c, k) => P.FIELDS.forEach(f => { if (c[f.k] !== old.cfg[k][f.k]) old.log('EVENT', k, `${f.l} changed ${old.cfg[k][f.k]} → ${c[f.k]} ${f.u}`); }));
           old.setConfig(axes);
         }
         if (payload !== old.payload) { old.log('EVENT', -1, `Payload changed ${old.payload} → ${payload} kg`); old.setPayload(payload); }
       }
+      p.control = st.sim.control;
       App.emit('config'); App.emit('changed');
       return null;
     } catch (e) { console.error(e); return e.message; }
@@ -104,7 +107,7 @@
   }
   function record() {
     const s = st.sim;
-    return Object.assign({}, st.project, { robotName: st.rb.name, payload: s.payload, modifiedAt: new Date().toISOString(), program: App.Control.getProgram(), thumb: thumb(),
+    return Object.assign({}, st.project, { robotName: st.rb.name, payload: s.payload, control: s.control, modifiedAt: new Date().toISOString(), program: App.Control.getProgram(), thumb: thumb(),
       axes: s.cfg.map(c => { const o = {}; P.KEYS.forEach(k => { o[k] = c[k]; }); return o; }) });
   }
   async function store(rec) {
@@ -144,15 +147,33 @@
   App.Session = { open, save, saveAs, close, confirmLeave, apply, applyEnv, getDef, robots, refreshRobots, get dirty() { return dirty; } };
 
   // ---------- main loop ----------
-  let last = performance.now(), lastLive = 0; const rt = { real: 0, sim: 0 };
+  let last = performance.now(), lastLive = 0, moved = false; const rt = { real: 0, sim: 0 };
+  // simulation time follows the clock; also called by a worker while the window is hidden and frames stop
+  function advance(now) {
+    const s = st.sim, dt = Math.max(0, (now - last) / 1000); last = Math.max(last, now);
+    const t0 = s.t, steps = s.advance(dt);
+    if (steps || s.running) moved = true;
+    if (s.running) { rt.real += Math.min(dt, 0.1); rt.sim += s.t - t0; } else { rt.real = rt.sim = 0; }
+    const m = moved; if (!document.hidden) moved = false;
+    if (rt.real >= 1) { $('#sRt').textContent = `Speed ${Math.round(rt.sim / rt.real * 100)} %`; rt.real = rt.sim = 0; } else if (!s.running && $('#sRt').textContent) $('#sRt').textContent = '';
+    return m;
+  }
+  function background() {
+    try {
+      const w = new Worker('js/timer-worker.js');
+      w.onmessage = () => {
+        const now = performance.now();
+        if (!st.sim || now - last < 60) return;
+        advance(now); moved = true;
+        if (now - lastLive > 100) { lastLive = now; App.emit('live'); }
+      };
+    } catch (e) { /* the simulation then pauses with the window */ }
+  }
   function frame(now) {
     requestAnimationFrame(frame);
-    const dt = Math.max(0, (now - last) / 1000), s = st.sim, v = st.viewer; last = now;
-    if (!s) return;
-    const t0 = s.t, steps = s.advance(dt);
-    if (steps && !App.Replay.active) v.setPose(s.q);
-    if (s.running) { rt.real += Math.min(dt, 0.1); rt.sim += s.t - t0; } else { rt.real = rt.sim = 0; }
-    if (rt.real >= 1) { $('#sRt').textContent = `Speed ${Math.round(rt.sim / rt.real * 100)} %`; rt.real = rt.sim = 0; } else if (!s.running && $('#sRt').textContent) $('#sRt').textContent = '';
+    const s = st.sim, v = st.viewer, dt = Math.max(0, (now - last) / 1000);
+    if (!s) { last = now; return; }
+    if (advance(now) && !App.Replay.active) v.setPose(s.q);
     App.emit('frame', dt);
     if (now - lastLive > 100) { lastLive = now; App.emit('live'); }
     v.render();
@@ -160,15 +181,17 @@
 
   async function start() {
     App.on('changed', () => { if (st.project) setDirty(true); });
-    App.Shell.init(); App.Analysis.build();
+    App.Shell.init(); App.Trend.build($('#pTrend')); App.Tuning.build($('#pTuning')); App.Alarms.build($('#pAlarms'));
     App.Tree.build($('#pTree'), $('#pRun')); App.Control.build($('#pControl')); App.Start.build($('#start'));
+    App.Editor.build($('#pCode'), { host: App.ProgHost, standalone: false });
     try { st.viewer = new App.Viewer($('#view')); st.viewer.onSelect = k => App.Shell.select(k); }
     catch (e) { document.body.innerHTML = `<p style="padding:40px">The 3D view cannot start: ${esc(e.message)} ArmCtrl needs WebGL. Turn on hardware acceleration or use another browser.</p>`; throw e; }
     await refreshRobots();
     $('.app').hidden = true;
     App.Shell.showStart();
-    window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
-    requestAnimationFrame(frame);
+    window.addEventListener('beforeunload', e => { if (dirty || App.Editor.unsaved()) { App.Editor.flush(); e.preventDefault(); e.returnValue = ''; } });
+    App.Link.serve(App.ProgHost);
+    requestAnimationFrame(frame); background();
   }
   window.addEventListener('DOMContentLoaded', () => { start().catch(e => { console.error(e); App.toast('Start-up error: ' + e.message, 'error', 10000); }); });
 })();

@@ -1,4 +1,5 @@
-// Simulation: joint-space PID controllers, motion profiles, rigid-body dynamics, alarms, recorder, step test.
+// Simulation: joint controllers (single-loop PID or industrial cascade), motion profiles, rigid-body dynamics,
+// collision protection, alarms, recorder, controller tests and load identification.
 'use strict';
 (function () {
   const { D, R2D, clamp, V } = App, RB = App.Robot;
@@ -23,24 +24,23 @@
       // (rb.dyn is the payload-free model here, so the payload is added explicitly above)
       const Mkk = Math.max(M0[k * n + k], 1e-6);
       const motorJ = Math.max(0.002, round(0.3 * Mkk, 4));
-      // PID by pole placement on J_eff: kp = J w^2, kd = 2 z w J, ki = J w^3 / 12  (about 12 % overshoot on a raw step).
-      // w is at least 20 rad/s and is raised (up to 60 rad/s) until the full static load gives less than 2° of P-error.
+      // w (for torque and friction) is at least 20 rad/s and is raised (up to 60 rad/s) until the full static load gives
+      // less than 2° of P-error. The controller gains come from the same formulas as the tuning (js/tune.js).
       const Jeff = Mkk + motorJ, z = 1;
       const w = clamp(Math.sqrt(tg / (Jeff * 2 * D)), 20, 60);
       const maxTorque = J.effort > 0 ? J.effort : ceil2(2.5 * tg + Jeff * w * w * 0.35 + 0.5);
       const velDeg = (J.velocity > 0 ? J.velocity : 180 * D) * R2D;
       // soft limits rounded inwards to 0.1° so that they always lie inside the hard limits
       const lo = Math.ceil(J.lo * R2D * 10 - 1e-6) / 10, hi = Math.floor(J.hi * R2D * 10 + 1e-6) / 10;
-      return {
+      return Object.assign(App.Tune.gains(Jeff, App.Tune.DEFAULT), {
         sp: round(q[k] * R2D, 1), mode: 'AUTO',
         // acceleration limited so that the inertial lag a / w^2 of the PID loop stays below about 1°
         maxSpeed: round(velDeg * 0.5, 1), maxAccel: round(Math.min(velDeg * 1.5, 400), 0),
-        kp: sig(Jeff * w * w * D, 3), ki: sig(Jeff * w * w * w / 12 * D, 3), kd: sig(2 * z * w * Jeff * D, 3),
         mass: round(rb.bodies[bi].mass || 0, 3), motorJ,
         viscous: J.damping > 0 ? J.damping : sig(0.1 * 2 * z * w * Jeff, 3),
         coulomb: J.friction > 0 ? J.friction : sig(0.01 * maxTorque, 3),
         dist: 0, minDeg: lo, maxDeg: hi, maxTorque, errAlarm: 3, speedWarn: 80,
-      };
+      });
     });
   }
 
@@ -53,7 +53,8 @@
       this.q = new Float64Array(this.n); this.qPrev = new Float64Array(this.n); this.qd = new Float64Array(this.n); this.tau = new Float64Array(this.n);
       this.alarms = []; this.events = []; this.alarmSeq = 0;
       this.rec = { t: new Float64Array(CAP), d: new Float32Array(CAP * this.n * NF), head: 0, count: 0 };
-      this.stepResult = null;
+      this.stepResult = null; this.control = 'pid'; this.lastLimit = null; this.tune = null;
+      this.col = new App.Collide.Model(rb);
       this.applyDynamics();
       this.reset(true);
     }
@@ -98,15 +99,26 @@
     // ---------- state control ----------
     bumplessIntegrators() {
       const g = RB.gravity(this.rb, Array.from(this.q));
-      this.ax.forEach((s, k) => {
-        const c = this.cfg[k];
-        s.I = c.ki > 0 ? clamp((g[k] - c.dist) / c.ki, -c.maxTorque / c.ki, c.maxTorque / c.ki) : 0;
-      });
+      this.ax.forEach((s, k) => this.seedIntegral(k, g[k] - this.cfg[k].dist, g[k]));
+    }
+    // integral action that gives the torque u at standstill; ff: torque of the model feedforward
+    seedIntegral(k, u, ff) {
+      const c = this.cfg[k], s = this.ax[k];
+      s.I = c.ki > 0 ? clamp(u / c.ki, -c.maxTorque / c.ki, c.maxTorque / c.ki) : 0;
+      s.Iv = clamp(u - ff * c.tff / 100, -c.maxTorque, c.maxTorque); s.uf = u; s.refa = 0; s.rv = s.refv || 0;
+    }
+    setControl(kind) {
+      if (kind === this.control) return;
+      this.control = kind;
+      const g = RB.gravity(this.rb, Array.from(this.q));
+      this.ax.forEach((s, k) => this.seedIntegral(k, this.running ? this.tau[k] : g[k] - this.cfg[k].dist, g[k]));
+      this.log('EVENT', -1, `Control type: ${kind === 'cascade' ? 'industrial cascade' : 'single-loop PID'}`);
     }
     reset(silent) {
       const home = this.rb.home;
       if (this.onAbort) this.onAbort('reset');
-      this.ext = false;
+      this.endTune('reset');
+      this.ext = false; this.guard = false; this.lim = null;
       this.t = 0; this.acc = 0; this.ticks = 0;
       this.running = false;
       this.ax = this.cfg.map((c, k) => {
@@ -127,20 +139,20 @@
       if (this.estop) return 'Release the E-STOP first.';
       if (this.running) return null;
       this.alarms.filter(a => a.type === 'DYN' && a.active).forEach(a => this.clear('DYN', a.axis));
-      this.running = true; this.acc = 0;
+      this.running = true; this.acc = 0; this.lim = null; this.guard = false;
       this.log('EVENT', -1, 'Simulation started');
       return null;
     }
     stop() {
       if (!this.running) return;
-      this.abortStep('simulation stopped');
+      this.abortStep('simulation stopped'); this.endTune('simulation stopped');
       this.running = false;
       this.log('EVENT', -1, 'Simulation stopped');
     }
     setEstop(on) {
       if (on === !!this.estop) return;
       if (on) {
-        this.abortStep('E-STOP');
+        this.abortStep('E-STOP'); this.endTune('E-STOP');
         if (this.onAbort) this.onAbort('E-STOP');
         this.ext = false;
         this.estop = true; this.running = false;
@@ -158,31 +170,136 @@
     setTarget(k, deg) {
       const c = this.cfg[k];
       if (this.ext) return this.ax[k].target; // a running program owns the setpoints
-      const v = clamp(deg, c.minDeg, c.maxDeg);
+      if (this.tune || !Number.isFinite(deg)) return this.ax[k].target;
+      let v = clamp(deg, c.minDeg, c.maxDeg);
+      this.lastLimit = v !== deg ? 'soft limit' : null;
+      const r = this.sweep(k, v);
+      if (r) { v = r.deg; this.lastLimit = r.why; }
       this.ax[k].target = v; c.sp = v;
       return v;
+    }
+
+    // ---------- collisions ----------
+    // moves axis k in thought from its present position to `to` [deg]; returns { deg: last free position, why } or null when free
+    sweep(k, to) {
+      const q = Array.from(this.q), q0 = q[k], q1 = to * D, lim = this.col.limits(q, App.Collide.PLAN), n = Math.ceil(Math.abs(q1 - q0) / (2 * D));
+      const at = f => { q[k] = q0 + (q1 - q0) * f; return this.col.hit(q, lim); };
+      for (let i = 1; i <= n; i++) {
+        let p = at(i / n);
+        if (!p) continue;
+        let a = (i - 1) / n, b = i / n;
+        while ((b - a) * Math.abs(q1 - q0) > 0.1 * D) { const m = (a + b) / 2, h = at(m); if (h) { b = m; p = h; } else a = m; }
+        const d = (q0 + (q1 - q0) * a) * R2D;
+        return { deg: q1 > q0 ? Math.floor(d * 10) / 10 < q0 * R2D ? d : Math.floor(d * 10) / 10 : Math.ceil(d * 10) / 10 > q0 * R2D ? d : Math.ceil(d * 10) / 10, why: this.col.text(p) };
+      }
+      return null;
+    }
+    // range of axis k that is free from the present position, all other axes standing still [deg]
+    safeRange(k) {
+      const c = this.cfg[k], a = this.sweep(k, c.minDeg), b = this.sweep(k, c.maxDeg);
+      return { lo: a ? a.deg : c.minDeg, hi: b ? b.deg : c.maxDeg, loWhy: a ? a.why : 'soft limit', hiWhy: b ? b.why : 'soft limit' };
+    }
+    busy() {
+      if (this.estop) return 'Release the E-STOP first.';
+      if (!this.running) return 'Start the simulation first.';
+      if (this.ext) return 'A program is running.';
+      if (this.tune) return 'Auto-tune is running.';
+      if (this.ax.some(a => a.step)) return 'A test is already running.';
+      const m = this.ax.findIndex(a => a.mode !== 'AUTO');
+      return m >= 0 ? `J${m + 1} is in MANUAL mode. Switch it to AUTO first.` : null;
+    }
+    // point-to-point move of all axes; the move is calculated beforehand and refused when links would touch
+    moveTo(deg) {
+      const e = this.busy(); if (e) return e;
+      for (let k = 0; k < this.n; k++) {
+        const c = this.cfg[k];
+        if (!(deg[k] >= c.minDeg - 1e-6 && deg[k] <= c.maxDeg + 1e-6)) return `J${k + 1}: ${Number(deg[k]).toFixed(1)}° is outside the soft limits (${c.minDeg}° to ${c.maxDeg}°).`;
+      }
+      const lim = this.col.limits(Array.from(this.q), App.Collide.PLAN), S = this.ax.map((s, k) => ({ ref: s.ref, refv: s.refv, target: deg[k] })), h = 0.004;
+      for (let i = 0; i < 30000; i++) {
+        S.forEach((s, k) => this.profile(s, this.cfg[k], h));
+        const done = S.every(s => s.ref === s.target);
+        if (i % 5 === 0 || done) { const p = this.col.hit(S.map(s => s.ref * D), lim); if (p) return `${this.col.text(p)} on the way. Move the axes one by one or over another position.`; }
+        if (done) break;
+      }
+      deg.forEach((v, k) => { this.ax[k].target = v; this.cfg[k].sp = v; });
+      return null;
+    }
+    // speed and acceleration limited reference of one axis
+    profile(s, c, dt) {
+      const tgt = clamp(s.target, c.minDeg, c.maxDeg), e0 = tgt - s.ref;
+      const vdes = Math.sign(e0) * Math.min(c.maxSpeed, Math.sqrt(2 * c.maxAccel * Math.abs(e0)));
+      s.refv += clamp(vdes - s.refv, -c.maxAccel * dt, c.maxAccel * dt);
+      const nr = s.ref + s.refv * dt;
+      if ((tgt - s.ref) * (tgt - nr) <= 0) { s.ref = tgt; s.refv = 0; } else s.ref = nr;
+    }
+    // every 4 ms while moving: stops the arm in time when the braking distance would end in a collision
+    protect() {
+      const n = this.n, q = this.q, qd = this.qd;
+      let vmax = 0; for (let k = 0; k < n; k++) vmax = Math.max(vmax, Math.abs(qd[k]) * R2D, Math.abs(this.ax[k].refv));
+      if (vmax < 0.2) { this.lim = null; this.guard = false; return; }
+      if (!this.lim) this.lim = this.col.limits(Array.from(this.qPrev));
+      // last barrier: brakes on while there is still a gap (links never touch)
+      const now = this.col.hit(Array.from(q, (x, k) => x + qd[k] * 0.006), this.lim, 0.35);
+      if (now) { this.brake(now); return; }
+      if (this.guard) return;
+      // braking path of the setpoints and of the arm itself
+      const ends = [[], []];
+      for (let k = 0; k < n; k++) {
+        const s = this.ax[k], a = this.cfg[k].maxAccel, checked = this.ext || s.step && s.step.kind === 'step'; // these paths were checked beforehand
+        // an axis that follows its setpoint closely stops with it
+        const follows = s.mode === 'AUTO' && Math.abs(s.ref - q[k] * R2D) < this.cfg[k].errAlarm;
+        const own = q[k] + qd[k] * (0.012 + (checked || follows ? 0 : Math.abs(qd[k]) * R2D / (2 * a)));
+        ends[0].push(own); ends[1].push(checked || s.mode === 'MAN' ? own : (s.ref + s.refv * Math.abs(s.refv) / (2 * a)) * D);
+      }
+      let near = null;
+      for (const e of this.ext ? [ends[0]] : ends) for (const f of [1, 0.5]) near = near || this.col.hit(e.map((x, k) => q[k] + (x - q[k]) * f), this.lim);
+      if (!near) return;
+      this.guard = true;
+      this.halt('collision protection');
+      this.raise('COLL', -1, 'ALARM', `Motion stopped: ${this.col.text(near)}`); this.clear('COLL', -1);
+    }
+    // controlled stop of all axes on their acceleration limit
+    halt(reason) {
+      this.abortStep(reason); this.endTune(reason);
+      if (this.onAbort) this.onAbort(reason);
+      this.ext = false;
+      this.ax.forEach((s, k) => {
+        if (s.mode === 'MAN') { this.setMode(k, 'AUTO'); s.refv = clamp(this.qd[k] * R2D, -this.hw[k].vel, this.hw[k].vel); }
+        s.target = clamp(s.ref + s.refv * Math.abs(s.refv) / (2 * this.cfg[k].maxAccel), this.cfg[k].minDeg, this.cfg[k].maxDeg);
+        this.cfg[k].sp = s.target;
+      });
+    }
+    brake(p) {
+      const text = this.col.text(p).replace('would hit', 'came too close to');
+      this.halt('collision');
+      this.qd.fill(0); this.running = false;
+      this.ax.forEach((s, k) => { const pv = this.q[k] * R2D; s.ref = pv; s.refv = 0; s.target = clamp(pv, this.cfg[k].minDeg, this.cfg[k].maxDeg); this.cfg[k].sp = s.target; });
+      this.bumplessIntegrators();
+      this.raise('COLL', -1, 'ALARM', `${text}. Brakes on, simulation stopped`); this.clear('COLL', -1);
     }
     setMode(k, mode) {
       const s = this.ax[k], c = this.cfg[k];
       if (s.mode === mode) return;
-      this.abortStep('mode change', k);
+      this.abortStep('mode change', k); this.endTune('mode change');
       if (mode === 'MAN') {
         // bumpless: start from the output the PID would give now (also valid before the first tick)
-        const u = c.kp * (s.ref - this.q[k] * R2D) + c.ki * s.I + c.kd * (s.refv - this.qd[k] * R2D);
+        const u = this.control === 'cascade' ? (this.running ? this.tau[k] : s.uf) : c.kp * (s.ref - this.q[k] * R2D) + c.ki * s.I + c.kd * (s.refv - this.qd[k] * R2D);
         s.manOut = clamp(clamp(u, -c.maxTorque, c.maxTorque) / c.maxTorque * 100, -100, 100);
       }
       else {
         const pv = this.q[k] * R2D;
         s.target = clamp(pv, c.minDeg, c.maxDeg); s.ref = pv; s.refv = 0; c.sp = s.target;
-        s.I = c.ki > 0 ? clamp(this.tau[k] / c.ki, -c.maxTorque / c.ki, c.maxTorque / c.ki) : 0;
+        this.seedIntegral(k, this.tau[k], RB.gravity(this.rb, Array.from(this.q))[k]);
       }
       s.mode = mode; c.mode = mode;
       this.log('EVENT', k, `Mode changed to ${mode === 'MAN' ? 'MANUAL' : 'AUTO'}`);
     }
     setManual(k, pct) { this.ax[k].manOut = clamp(pct, -100, 100); }
-    setPayload(kg) { this.payload = Math.max(0, kg); this.applyDynamics(); }
+    setPayload(kg) { this.endTune('payload changed'); this.payload = Math.max(0, kg); this.applyDynamics(); }
     // replace configuration (after Apply); keeps the integral action continuous
     setConfig(cfg) {
+      this.endTune('parameters changed');
       cfg.forEach((c, k) => {
         const old = this.cfg[k], s = this.ax[k];
         if (old.ki > 0 && c.ki > 0) s.I = s.I * old.ki / c.ki;
@@ -197,28 +314,37 @@
     }
 
     // ---------- step test ----------
-    startStepTest(k, step, dur) {
-      const s = this.ax[k], c = this.cfg[k];
-      if (this.estop) return 'Release the E-STOP first.';
-      if (!this.running) return 'Start the simulation first.';
-      if (s.mode !== 'AUTO') return `J${k + 1} must be in AUTO mode.`;
-      if (this.ax.some(a => a.step)) return 'A step test is already running.';
-      if (this.ext) return 'A program is running.';
-      if (!(Math.abs(step) > 0)) return 'Step size must not be zero.';
+    startStepTest(k, step, dur) { return this.startTest(k, { kind: 'step', size: step, dur }); }
+    // kind 'step': the setpoint jumps; 'move': normal speed and acceleration limited motion
+    startTest(k, { kind, size: step, dur }) {
+      const s = this.ax[k], c = this.cfg[k], e = this.busy();
+      if (e) return e;
+      if (!(Math.abs(step) > 0)) return 'The size must not be zero.';
       if (!(dur >= 0.2 && dur <= 30)) return 'Duration must be between 0.2 s and 30 s.';
       const p0 = this.q[k] * R2D;
       if (p0 + step < c.minDeg || p0 + step > c.maxDeg) return `Target ${(p0 + step).toFixed(1)}° is outside the soft limits of J${k + 1}.`;
-      s.step = { k, p0, step, dur, t0: this.t, ts: [], ys: [], us: [] };
-      s.ref = p0 + step; s.refv = 0;
-      this.log('EVENT', k, `Step test started: ${step > 0 ? '+' : ''}${step}° for ${dur} s`);
+      // a raw step overshoots: keep 15 % more room (at most 10°)
+      const over = kind === 'step' ? Math.sign(step) * Math.min(10, Math.abs(step) * 0.15) : 0, hit = this.sweep(k, clamp(p0 + step + over, c.minDeg, c.maxDeg));
+      if (hit) {
+        const room = Math.max(0, Math.abs(hit.deg - p0)), max = Math.floor((kind === 'step' ? Math.max(room / 1.15, room - 10) : room) * 10) / 10;
+        return `Not allowed: ${this.lower(hit.why)}. ${max > 0.5 ? `The largest ${kind === 'step' ? 'step' : 'move'} in this direction is ${step > 0 ? '+' : '−'}${max}°.` : 'There is no room in this direction.'}`;
+      }
+      if (kind === 'move') { // long enough for the motion plus 0.5 s
+        const A = Math.abs(step), v = c.maxSpeed, a = c.maxAccel;
+        dur = Math.min(60, Math.max(dur, (A > v * v / a ? A / v + v / a : 2 * Math.sqrt(A / a)) + 0.5));
+      }
+      s.step = { k, kind, p0, step, dur, t0: this.t, ts: [], ys: [], rs: [], us: [] };
+      if (kind === 'step') { s.ref = p0 + step; s.refv = 0; s.rv = 0; } else { s.target = p0 + step; c.sp = s.target; }
+      this.log('EVENT', k, `${kind === 'step' ? 'Step' : 'Move'} test started: ${step > 0 ? '+' : ''}${step}° for ${dur.toFixed(1)} s`);
       return null;
     }
+    lower(t) { return t[0].toLowerCase() + t.slice(1); }
     abortStep(reason, only) {
       this.ax && this.ax.forEach((s, k) => {
         if (!s.step || (only != null && only !== k)) return;
         const pv = this.q[k] * R2D;
         s.step = null; s.target = clamp(pv, this.cfg[k].minDeg, this.cfg[k].maxDeg); s.ref = pv; s.refv = 0; this.cfg[k].sp = s.target;
-        this.log('EVENT', k, `Step test aborted (${reason})`);
+        this.log('EVENT', k, `Test aborted (${reason})`);
         App.emit('step', null);
       });
     }
@@ -227,21 +353,66 @@
       const ys = st.ys.map(v => v * sg), ts = st.ts, N = ys.length;
       let peak = -Infinity; ys.forEach(v => { if (v > peak) peak = v; });
       const t10 = ts[ys.findIndex(v => v >= 0.1 * A)], t90 = ts[ys.findIndex(v => v >= 0.9 * A)];
-      const band = 0.02 * A;
+      const move = st.kind === 'move', band = move ? 0.05 : 0.02 * A;
+      // a move is settled from the moment the setpoint has arrived
+      const arrive = move ? Math.max(0, st.rs.findIndex(v => Math.abs(v - st.step) < 1e-6)) : 0;
+      let follow = 0; for (let i = 0; i < N; i++) follow = Math.max(follow, Math.abs(st.rs[i] - st.ys[i]));
       let last = -1;
       for (let i = 0; i < N; i++) if (Math.abs(ys[i] - A) > band) last = i;
-      const settle = last === N - 1 ? null : (last < 0 ? 0 : ts[last + 1]);
+      const settle = last === N - 1 ? null : (last < 0 ? 0 : Math.max(0, ts[last + 1] - ts[arrive]));
       const tail = ys.slice(Math.floor(N * 0.9));
       const fin = tail.reduce((a, b) => a + b, 0) / Math.max(1, tail.length);
       this.stepResult = {
+        kind: st.kind, control: this.control, follow, rs: st.rs,
         axis: k, step: st.step, dur: st.dur, ts: st.ts, ys: st.ys, us: st.us,
         overshoot: Math.max(0, (peak - A) / A * 100),
-        rise: t10 != null && t90 != null ? t90 - t10 : null,
+        rise: !move && t10 != null && t90 != null ? t90 - t10 : null,
         settle, sse: Math.abs(A - fin),
       };
       s.step = null; s.target = st.p0 + st.step; s.ref = s.target; s.refv = 0; this.cfg[k].sp = s.target;
-      this.log('EVENT', k, `Step test finished: overshoot ${this.stepResult.overshoot.toFixed(1)} %, settling ${settle == null ? 'not reached' : settle.toFixed(2) + ' s'}`);
+      this.log('EVENT', k, `${move ? 'Move' : 'Step'} test finished: overshoot ${this.stepResult.overshoot.toFixed(1)} %, settling ${settle == null ? 'not reached' : settle.toFixed(2) + ' s'}`);
       App.emit('step', this.stepResult);
+    }
+
+    // ---------- load identification (auto-tune) ----------
+    // The axis swings a few degrees with two frequencies; torque = J a + B w + C sign(w) + g0 + g1 (q - q0) is fitted.
+    startTune(k) {
+      const e = this.busy(); if (e) return e;
+      const c = this.cfg[k], p0 = this.q[k] * R2D, r = this.safeRange(k);
+      const room = Math.min(p0 - r.lo, r.hi - p0) - 1;
+      const A = Math.min(6, room, 6 * c.maxAccel / 380, 6 * c.maxSpeed / 45);
+      if (!(A >= 1)) return `J${k + 1} needs at least 2° of free travel in both directions. Move it away from ${p0 - r.lo < r.hi - p0 ? r.loWhy === 'soft limit' ? 'the soft limit' : 'the obstacle' : r.hiWhy === 'soft limit' ? 'the soft limit' : 'the obstacle'} first.`;
+      this.tune = { k, A, p0: this.ax[k].ref, t: 0, T: 4, N: new Float64Array(25), y: new Float64Array(5), n: 0, s: 0, ss: 0, w: 0 };
+      this.log('EVENT', k, 'Auto-tune started');
+      return null;
+    }
+    get tuning() { return this.tune ? this.tune.k : -1; }
+    stopTune() { this.endTune('cancelled'); }
+    endTune(reason) {
+      const u = this.tune; if (!u) return;
+      this.tune = null;
+      const s = this.ax[u.k];
+      s.target = clamp(s.ref, this.cfg[u.k].minDeg, this.cfg[u.k].maxDeg); this.cfg[u.k].sp = s.target;
+      if (reason) { this.log('EVENT', u.k, `Auto-tune aborted (${reason})`); App.emit('tune', { axis: u.k, error: reason }); return; }
+      const x = App.solve(u.N, u.y, 5);
+      const res = x ? u.yy - x.reduce((a, v, i) => a + v * u.y[i], 0) : NaN, fit = x ? 1 - res / Math.max(1e-12, u.yy - u.s * u.s / u.n) : 0;
+      if (!x || !(x[0] > 0) || !(fit > 0.5)) { this.log('EVENT', u.k, 'Auto-tune failed'); App.emit('tune', { axis: u.k, error: 'The load could not be identified. Increase the torque limit or the acceleration and try again.' }); return; }
+      const out = { axis: u.k, J: x[0], viscous: Math.max(0, x[1]), coulomb: Math.max(0, x[2]), gravity: Math.abs(x[3]), fit: clamp(fit, 0, 1) };
+      this.log('EVENT', u.k, `Auto-tune finished: inertia ${out.J.toPrecision(3)} kg·m²`);
+      App.emit('tune', out);
+    }
+    tuneRef() {
+      const u = this.tune, s = this.ax[u.k], T = u.T;
+      const f = t => { const env = Math.min(1, t / 0.5, (T - t) / 0.5), e = env * env * (3 - 2 * env); return e * u.A * (0.6 * Math.sin(2 * Math.PI * 0.8 * t) + 0.4 * Math.sin(2 * Math.PI * 1.7 * t)); };
+      u.t += DT;
+      if (u.t >= T) { s.ref = u.p0; s.refv = 0; this.endTune(null); return; }
+      s.ref = u.p0 + f(u.t); s.refv = (f(Math.min(T, u.t + 5e-4)) - f(u.t - 5e-4)) / 1e-3;
+    }
+    tuneSample(w0) {
+      const u = this.tune, k = u.k; if (u.t < 0.3 || u.t > u.T - 0.2) return;
+      const w = this.qd[k], a = (w - w0) / DT, wm = (w + w0) / 2, y = this.tau[k], r = [a, wm, Math.tanh(wm / 0.02), 1, this.q[k] - u.p0 * D];
+      for (let i = 0; i < 5; i++) { u.y[i] += r[i] * y; for (let j = 0; j < 5; j++) u.N[i * 5 + j] += r[i] * r[j]; }
+      u.n++; u.s += y; u.yy = (u.yy || 0) + y * y;
     }
 
     // ---------- integration ----------
@@ -259,35 +430,55 @@
       // program runner (sets ref / refv of all axes while it owns them: this.ext)
       if (this.hook) this.hook(this);
       if (!this.running) return;
+      if (this.tune) this.tuneRef();
+      if (this.ticks % 4 === 0) { this.protect(); if (!this.running) return; }
+      const L = RB.massMatrix(rb, q), b0 = RB.bias(rb, q, qd), cas = this.control === 'cascade';
+      for (let k = 0; k < n; k++) L[k * n + k] += this.cfg[k].motorJ + 1e-9;
+      // references (1 kHz)
+      for (let k = 0; k < n; k++) {
+        const s = this.ax[k];
+        if (s.mode === 'MAN') { s.refa = 0; s.rv = 0; continue; }
+        if ((!s.step || s.step.kind === 'move') && !this.ext && !(this.tune && this.tune.k === k)) this.profile(s, this.cfg[k], DT);
+        const lim = 3 * this.cfg[k].maxAccel;
+        s.refa += (clamp((s.refv - s.rv) / DT, -lim, lim) - s.refa) * 0.25; s.rv = s.refv;
+      }
       // controllers (1 kHz)
       for (let k = 0; k < n; k++) {
         const c = this.cfg[k], s = this.ax[k], pv = q[k] * R2D, pvd = qd[k] * R2D;
+        // drives limit the speed: the accelerating torque fades out just above the rated speed
+        const fade = u => (Math.sign(u) === Math.sign(pvd) ? u * clamp((1.1 - Math.abs(pvd) / this.hw[k].vel) / 0.1, 0, 1) : u);
         if (s.mode === 'MAN') {
-          tau[k] = s.manOut / 100 * c.maxTorque; s.out = s.manOut;
+          tau[k] = fade(s.manOut / 100 * c.maxTorque); s.out = tau[k] / c.maxTorque * 100;
           s.ref = pv; s.refv = 0; s.target = clamp(pv, c.minDeg, c.maxDeg); c.sp = s.target; s.err = 0;
           continue;
         }
-        if (!s.step && !this.ext) {
-          const tgt = clamp(s.target, c.minDeg, c.maxDeg), e0 = tgt - s.ref;
-          const vdes = Math.sign(e0) * Math.min(c.maxSpeed, Math.sqrt(2 * c.maxAccel * Math.abs(e0)));
-          s.refv += clamp(vdes - s.refv, -c.maxAccel * DT, c.maxAccel * DT);
-          const nr = s.ref + s.refv * DT;
-          if ((tgt - s.ref) * (tgt - nr) <= 0) { s.ref = tgt; s.refv = 0; } else s.ref = nr;
-        }
         const e = s.ref - pv, ed = s.refv - pvd;
+        if (cas) {
+          // industrial cascade: position P loop -> speed PI loop -> torque, with speed and model feedforward
+          const vmax = 1.2 * this.hw[k].vel, ev = clamp(c.kv * e + c.vff / 100 * s.refv, -vmax, vmax) - pvd;
+          let ff = 0;
+          if (c.tff > 0) {
+            ff = b0[k] + c.viscous * s.refv * D + c.coulomb * Math.tanh(s.refv * D / 0.02);
+            for (let j = 0; j < n; j++) ff += L[k * n + j] * this.ax[j].refa * D;
+            ff *= c.tff / 100;
+          }
+          const u = c.kvp * ev + s.Iv + ff, tq = clamp(u, -c.maxTorque, c.maxTorque);
+          if (!(tq !== u && Math.sign(u) === Math.sign(ev))) s.Iv = clamp(s.Iv + c.kvp * ev * DT * 1000 / c.tn, -c.maxTorque, c.maxTorque);
+          s.uf += (tq - s.uf) * DT / (DT + c.tf / 1000);
+          tau[k] = fade(s.uf); s.out = tau[k] / c.maxTorque * 100; s.err = e;
+          continue;
+        }
         const u = c.kp * e + c.ki * s.I + c.kd * ed;
         const tq = clamp(u, -c.maxTorque, c.maxTorque);
         if (!(tq !== u && Math.sign(u) === Math.sign(e))) s.I += e * DT;
         if (c.ki > 0) s.I = clamp(s.I, -c.maxTorque / c.ki, c.maxTorque / c.ki);
-        tau[k] = tq; s.out = tq / c.maxTorque * 100; s.err = e;
+        tau[k] = fade(tq); s.uf = tq; s.out = tau[k] / c.maxTorque * 100; s.err = e;
       }
       // dynamics: M(q) qdd = tau + tau_ext - friction - bias, semi-implicit Euler with SUB sub-steps
-      const L = RB.massMatrix(rb, q);
-      for (let k = 0; k < n; k++) L[k * n + k] += this.cfg[k].motorJ + 1e-9;
       if (!RB.cholesky(L, n)) { this.running = false; this.raise('DYN', -1, 'ALARM', 'Dynamics error: mass matrix is not positive definite'); return; }
-      const h = DT / SUB, b = new Array(n).fill(0), net = new Array(n), qdd = new Array(n);
+      const h = DT / SUB, b = b0, w0 = this.tune ? qd[this.tune.k] : 0, net = new Array(n), qdd = new Array(n);
       for (let sub = 0; sub < SUB; sub++) {
-        RB.bias(rb, q, qd, b);
+        if (sub) RB.bias(rb, q, qd, b);
         for (let k = 0; k < n; k++) {
           const c = this.cfg[k];
           net[k] = tau[k] + c.dist - c.viscous * qd[k] - c.coulomb * Math.tanh(qd[k] / 0.02) - b[k];
@@ -305,20 +496,21 @@
         q.set(this.qPrev); qd.fill(0); tau.fill(0);
         this.running = false;
         this.raise('DYN', k, 'ALARM', `Simulation unstable on J${k + 1} — check the gains, friction and motor inertia; simulation stopped`);
-        this.abortStep('instability');
+        this.abortStep('instability'); this.endTune('instability');
         if (this.onAbort) this.onAbort('instability');
         this.ext = false;
         this.ax.forEach((s, i) => { const pv = q[i] * R2D; s.ref = pv; s.refv = 0; s.target = clamp(pv, this.cfg[i].minDeg, this.cfg[i].maxDeg); this.cfg[i].sp = s.target; });
         this.bumplessIntegrators();
         return;
       }
+      if (this.tune) this.tuneSample(w0);
       this.qPrev.set(q);
       this.t += DT; this.ticks++;
       // step test sampling
       this.ax.forEach((s, k) => {
         if (!s.step) return;
         const st = s.step;
-        st.ts.push(this.t - st.t0); st.ys.push(q[k] * R2D - st.p0); st.us.push(s.out);
+        st.ts.push(this.t - st.t0); st.ys.push(q[k] * R2D - st.p0); st.us.push(s.out); st.rs.push(s.ref - st.p0);
         if (this.t - st.t0 >= st.dur - 1e-9) this.finishStep(k);
       });
       this.checkAlarms();
@@ -328,13 +520,13 @@
       const n = this.n;
       for (let k = 0; k < n; k++) {
         const c = this.cfg[k], s = this.ax[k], pv = this.q[k] * R2D, v = Math.abs(this.qd[k] * R2D), vl = this.hw[k].vel;
-        this.cond(k, 'POSERR', s.mode === 'AUTO' && !s.step && Math.abs(s.err) > c.errAlarm, Math.abs(s.err) < 0.9 * c.errAlarm, 0.2, 'ALARM',
+        this.cond(k, 'POSERR', s.mode === 'AUTO' && !(s.step && s.step.kind === 'step') && Math.abs(s.err) > c.errAlarm, Math.abs(s.err) < 0.9 * c.errAlarm, 0.2, 'ALARM',
           () => `Position error ${Math.abs(s.err).toFixed(2)}° exceeds limit ${c.errAlarm}°`);
         this.cond(k, 'SAT', Math.abs(s.out) >= 99.9, Math.abs(s.out) < 95, 0.5, 'ALARM', () => `Output saturated at 100 % — torque limit ${c.maxTorque} N·m reached`);
         this.cond(k, 'SPEED', v > c.speedWarn / 100 * vl, v < 0.95 * c.speedWarn / 100 * vl, 0.1, 'WARNING',
           () => `Speed ${v.toFixed(1)} °/s above ${c.speedWarn} % of joint limit ${vl.toFixed(0)} °/s`);
         this.cond(k, 'SOFTLIM', pv < c.minDeg - 0.5 || pv > c.maxDeg + 0.5, pv >= c.minDeg - 0.2 && pv <= c.maxDeg + 0.2, 0.05, 'ALARM',
-          () => `Position ${pv.toFixed(1)}° outside soft limits [${c.minDeg}°, ${c.maxDeg}°]`);
+          () => `Position ${pv.toFixed(1)}° is outside the soft limits (${App.fmt(c.minDeg, 1)}° to ${App.fmt(c.maxDeg, 1)}°)`);
       }
     }
     cond(k, type, on, off, delay, sev, msg) {
