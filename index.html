@@ -2,159 +2,67 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:">
-<title>ArmCtrl — Robot Arm PID Controller</title>
+<title>ArmCtrl – robot arm simulator</title>
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/start.css">
+<link rel="stylesheet" href="css/tree.css">
+<link rel="stylesheet" href="css/control.css">
 </head>
 <body>
-<div class="app">
-  <div class="menubar">
-    <div class="brand"><i>AC</i>ArmCtrl</div>
-    <nav id="menubar"></nav>
-    <div class="spacer"></div>
-    <span class="mbinfo" id="mbRobot"></span>
+<div class="app" hidden>
+  <header class="titlebar">
+    <div class="brand"><i>AC</i></div>
+    <button class="tb" id="qSave" title="Save (Ctrl+S)"></button>
+    <div class="ttl"><b id="tName"></b><span id="tRobot"></span></div>
+    <button class="tb user" id="bUser"></button>
+  </header>
+  <nav class="rtabs" id="rtabs"></nav>
+  <div class="ribbonrow">
+    <div class="ribbon" id="ribbon"></div>
+    <button id="bEstop" class="estop" title="Emergency stop: brakes engaged, drives off"><span id="bEstopT">E-STOP</span></button>
   </div>
 
-  <div class="toolbar">
-    <div class="grp">
-      <button id="bStart" class="pri" title="Start the simulation (F5)">▶ START</button>
-      <button id="bStop" title="Stop the simulation (Shift+F5)">■ STOP</button>
-      <button id="bReset" title="Reset to the home position and clear recorded data">⟲ RESET</button>
-    </div>
-    <div class="state"><span class="dot" id="stDot"></span><div><div class="lbl">State</div><b id="stTxt">STOPPED</b></div></div>
-    <div class="tsep"></div>
-    <div class="tfield"><span class="lbl">Robot</span><select id="robotSel" title="Robot model"></select></div>
-    <div class="tfield"><span class="lbl">Sim speed</span><select id="tbSpeed" title="Simulation time scale (1× = real time)"><option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option></select></div>
-    <div class="tsep"></div>
-    <div class="grp prg">
-      <span class="lbl">Job</span>
-      <button id="tbRun" title="Run the job (program panel)">▶</button>
-      <button id="tbHold" title="Hold the job">⏸</button>
-      <button id="tbStop" title="Stop the job">■</button>
-      <span class="pgchip" id="tbPrg">—</span>
-    </div>
-    <div class="spacer"></div>
-    <button class="albtn" id="tbAlm" title="Open alarms &amp; events">No alarms</button>
-    <div class="tsep"></div>
-    <div class="state"><span class="dot" id="usrDot"></span><div><div class="lbl">User level</div><b id="usrTxt">OPERATOR</b></div></div>
-    <button id="bUser">Engineer login…</button>
-    <div class="tsep"></div>
-    <button id="bEstop" class="estop" title="Emergency stop — brakes engaged, drives off">E-STOP</button>
-  </div>
-
-  <main class="work" id="work">
+  <main id="main">
+    <div class="rail v" id="r-left"></div>
+    <aside class="win" id="w-left">
+      <div class="wpane" data-pane="tree" id="pTree"></div>
+      <div class="wpane" data-pane="run" id="pRun" hidden></div>
+    </aside>
+    <div class="split v" id="s-left"></div>
     <div class="center">
       <div class="view" id="view">
         <div class="hud" id="hud"></div>
         <div class="hudmode" id="hudMode"></div>
-        <div class="viewmsg" id="viewMsg"></div>
       </div>
-      <div class="split h" id="splitBottom" title="Drag to resize"></div>
-      <div class="dock bottom" id="dockBottom"></div>
-      <div class="dropstrip bottom">Drop here to dock at the bottom</div>
+      <div class="split h" id="s-bottom"></div>
+      <section class="win" id="w-bottom">
+        <div class="wpane prow" data-pane="trend" id="anTrend"></div>
+        <div class="wpane prow" data-pane="step" id="anStep" hidden></div>
+        <div class="wpane" data-pane="digital" id="anDigital" hidden></div>
+        <div class="wpane prow" data-pane="alarms" id="anAlarms" hidden></div>
+      </section>
+      <div class="rail h" id="r-bottom"></div>
     </div>
-    <div class="split v" id="splitRight" title="Drag to resize"></div>
-    <div class="dock right" id="dockRight"></div>
-    <div class="dropstrip right">Drop here to dock on the right</div>
+    <div class="split v" id="s-right"></div>
+    <aside class="win" id="w-right"><div class="wpane" data-pane="control" id="pControl"></div></aside>
+    <div class="rail v" id="r-right"></div>
   </main>
 
   <footer>
-    <span id="fTime">t = 00:00:00.0</span>
-    <span id="fRt">RT —</span>
-    <span>Control 1 kHz · Physics 2 kHz (Newton–Euler)</span>
-    <span id="fRobot"></span>
-    <span id="fUser"></span>
-    <span id="fAlm"></span>
+    <span class="dot" id="sDot"></span><span id="sState"></span><span id="sTime"></span><span id="sRt"></span>
     <span class="spacer"></span>
-    <span id="fVer"></span>
+    <button id="sAlm" title="Open alarms and events"></button>
   </footer>
 </div>
-<div id="floatLayer"></div>
 
-<!-- panels: placed into docks or floating windows by js/panels.js -->
-<div hidden id="panelSrc">
-  <div id="pn-params" data-w="400" data-h="620">
-    <div class="pbar">
-      <span class="lbl">Axis</span><select id="axisSel" title="Selected axis (also: click a link in the 3D view)"></select>
-      <span class="spacer"></span>
-      <button class="sm" id="bDefAxis" title="Load the default values of this axis into the draft (engineer)">Defaults</button>
-    </div>
-    <div class="lock" id="lockTxt"></div>
-    <div class="params" id="params"></div>
-    <div class="apply"><span class="msg" id="applyMsg">No pending changes</span><button id="bRevert">Revert</button><button class="pri" id="bApply">Apply</button></div>
-  </div>
-
-  <div id="pn-program" data-w="520" data-h="640"></div>
-  <div id="pn-anim" data-w="420" data-h="460"></div>
-
-  <div id="pn-robot" data-w="440" data-h="420">
-    <div class="params">
-      <section class="g"><h4>Robot model</h4>
-        <div class="row"><label>Model</label><b id="rbName">—</b><button class="sm" id="bInfo" title="Joint limits, masses and reach">Details…</button></div>
-        <div class="row"><label>Library</label><button class="sm" id="bImport" title="Import a URDF robot with STL/OBJ meshes (engineer)">Import URDF…</button><button class="sm" id="bDelRobot" title="Remove the imported robot (engineer)">Remove imported</button></div>
-      </section>
-      <section class="g"><h4>Payload</h4>
-        <div class="row"><label>Payload at TCP</label><div class="in"><input id="payload" value="0"><span class="u">kg</span></div><button class="sm" id="bPayload">Set</button></div>
-        <div class="hint pad" id="payHint"></div>
-      </section>
-    </div>
-  </div>
-
-  <div id="pn-trend" data-w="760" data-h="320" class="pcol">
-    <div class="chartbox"><canvas id="cvTrend"></canvas></div>
-    <div class="legend">
-      <div><b id="trAxis">J1</b><span class="v" id="trMode"></span></div>
-      <div><span class="sw sp"></span>SP<span class="v" id="lgSp">—</span></div>
-      <div><span class="sw pv"></span>PV<span class="v" id="lgPv">—</span></div>
-      <div><span class="sw out"></span>OUT<span class="v" id="lgOut">—</span></div>
-      <label>Window <select id="trWin"><option value="10">10 s</option><option value="20" selected>20 s</option><option value="60">60 s</option></select></label>
-      <label><input type="checkbox" id="trFreeze"> Freeze</label>
-      <button class="sm" id="bCsv" title="Export all recorded samples (100 Hz) as CSV">Export CSV…</button>
-    </div>
-  </div>
-
-  <div id="pn-step" data-w="760" data-h="340" class="prow">
-    <div class="chartbox"><canvas id="cvStep"></canvas></div>
-    <div class="steppanel">
-      <div class="frow"><span>Axis</span><b id="stAxis">J1</b></div>
-      <div class="frow"><span>Step size</span><div class="in"><input id="stSize" value="10"><span class="u">°</span></div></div>
-      <div class="frow"><span>Record time</span><div class="in"><input id="stDur" value="3"><span class="u">s</span></div></div>
-      <button class="pri" id="bStep">Run step test</button>
-      <div class="msg" id="stMsg">Starts from the current position of the selected axis.</div>
-      <div class="kpis">
-        <div class="kpi"><div class="n" id="kOs">—</div><div class="l">Overshoot</div></div>
-        <div class="kpi"><div class="n" id="kRise">—</div><div class="l">Rise time 10–90 %</div></div>
-        <div class="kpi"><div class="n" id="kSet">—</div><div class="l">Settling time 2 %</div></div>
-        <div class="kpi"><div class="n" id="kSse">—</div><div class="l">Steady-state error</div></div>
-      </div>
-    </div>
-  </div>
-
-  <div id="pn-digital" data-w="760" data-h="300">
-    <div class="scroll"><table>
-      <thead><tr><th>Axis</th><th>Joint</th><th>Mode</th><th class="n">Target [°]</th><th class="n">SP [°]</th><th class="n">PV [°]</th><th class="n">Error [°]</th><th class="n">Speed [°/s]</th><th class="n">Torque [N·m]</th><th class="n">OUT [%]</th><th>Status</th></tr></thead>
-      <tbody id="digBody"></tbody>
-    </table></div>
-  </div>
-
-  <div id="pn-alarms" data-w="760" data-h="380" class="pcol">
-    <div class="subh"><span>Active alarms</span><button class="sm" id="bAckAll">Acknowledge all</button></div>
-    <div class="scroll short"><table>
-      <thead><tr><th>Time</th><th>Severity</th><th>Axis</th><th>Message</th><th>State</th><th></th></tr></thead>
-      <tbody id="almBody"></tbody>
-    </table></div>
-    <div class="subh"><span>Event log</span><span><button class="sm" id="bLogCsv">Export…</button> <button class="sm" id="bLogClr" title="Engineer">Clear</button></span></div>
-    <div class="scroll"><table>
-      <thead><tr><th>Time</th><th class="n">Sim t [s]</th><th>Type</th><th>Axis</th><th>Message</th></tr></thead>
-      <tbody id="logBody"></tbody>
-    </table></div>
-  </div>
-</div>
-
-<div class="modal" id="modal"><div class="mbox"><h4 id="mTitle"></h4><div id="mBody"></div><div class="mbtns" id="mBtns"></div></div></div>
-<div id="toasts"></div>
+<div id="start"></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="mbox"><h4 id="mTitle"></h4><div id="mBody"></div><div class="mbtns" id="mBtns"></div></div></div>
+<div id="toasts" aria-live="polite"></div>
 
 <script src="js/core.js"></script>
+<script src="js/icons.js"></script>
 <script src="js/geom.js"></script>
 <script src="js/robot.js"></script>
 <script src="js/library.js"></script>
@@ -165,12 +73,14 @@
 <script src="js/charts.js"></script>
 <script src="js/kin.js"></script>
 <script src="js/program.js"></script>
-<script src="js/panels.js"></script>
-<script src="js/menu.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/progpanel.js"></script>
-<script src="js/anim.js"></script>
+<script src="js/params.js"></script>
+<script src="js/design.js"></script>
+<script src="js/projects.js"></script>
 <script src="js/shell.js"></script>
+<script src="js/analysis.js"></script>
+<script src="js/tree.js"></script>
+<script src="js/control.js"></script>
+<script src="js/start.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

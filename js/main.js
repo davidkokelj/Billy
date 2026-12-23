@@ -1,104 +1,173 @@
-// Application start-up, robot loading, autosave and the main loop.
+// Session (the open simulation project), start-up and main loop.
 'use strict';
 (function () {
-  const { $ } = App, S = App.Store, ui = App.UI;
-  App.state = { rb: null, sim: null, viewer: null };
-
-  // startup self-test of the password hash
+  const { $, esc, R2D, clamp } = App, P = App.Params;
+  App.state = { rb: null, sim: null, viewer: null, project: null, sel: 0 };
+  const st = App.state;
   App.selfTest = () => App.sha256('abc') === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 
-  function saveCfg() {
-    const s = App.state.sim; if (!s) return;
-    S.ls.set('cfg.' + s.rb.id, { payload: s.payload, axes: s.cfg.map((c, k) => Object.assign({}, c, { mode: s.ax[k].mode })) });
-    S.ls.set('last', s.rb.id);
-  }
-  App.saveCfg = saveCfg;
-  let saveTimer = 0;
-  App.on('changed', () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveCfg, 400); });
+  let dirty = false, imported = [];
+  const setDirty = d => { if (dirty !== d) { dirty = d; App.emit('project'); } };
 
-  function savedCfg(rb, defs) {
-    const d = S.ls.get('cfg.' + rb.id, null);
-    if (!d || !Array.isArray(d.axes) || d.axes.length !== rb.n) return null;
-    const hw = rb.joints.map(j => ({ lo: j.lo * App.R2D, hi: j.hi * App.R2D, vel: (j.velocity > 0 ? j.velocity : Math.PI) * App.R2D }));
-    const out = [];
-    for (let k = 0; k < rb.n; k++) {
-      const c = Object.assign({}, defs[k]);
-      for (const key of ui.KEYS) { const v = Number(d.axes[k][key]); if (!Number.isFinite(v)) return null; c[key] = v; }
-      for (const key of ui.KEYS) if (ui.validate(k, key, c[key], c, hw[k])) return null;
-      c.mode = 'AUTO'; // always start in AUTO: a restored MANUAL mode with 0 % output would let the axis fall
-      out.push(c);
-    }
-    return { axes: out, payload: Number(d.payload) >= 0 ? Number(d.payload) : 0 };
-  }
+  // ---------- robots ----------
+  async function refreshRobots() { imported = (await App.Store.listRobots()).filter(d => { try { return App.Robot.create(d).n === 6; } catch (e) { return false; } }); }
+  const getDef = id => (App.Library.has(id) ? App.Library.get(id) : imported.find(d => d.id === id) || null);
+  const robots = () => App.Library.ids().map(id => ({ id, name: App.Library.get(id).name, source: 'library', def: App.Library.get(id) }))
+    .concat(imported.map(d => ({ id: d.id, name: d.name, source: 'urdf', def: d })));
 
-  App.loadRobot = function (id) {
-    const def = ui.getDef(id);
-    if (!def) { App.toast(`Robot "${id}" is not available.`, 'error'); return false; }
-    let rb, sim;
+  // ---------- building ----------
+  function initialAxes(rb, p) {
+    const defs = App.Sim.defaults(rb);
+    if (!p.axes) return defs.map((c, k) => { const v = (rb.joints[k].velocity > 0 ? rb.joints[k].velocity : Math.PI) * R2D; return Object.assign(c, { maxSpeed: Math.floor(v * (p.speedPct || 50) / 10 + 1e-6) / 10 }); });
+    const out = defs.map((c, k) => { const o = Object.assign({}, c); P.KEYS.forEach(key => { o[key] = Number(p.axes[k][key]); }); o.mode = 'AUTO'; return o; });
+    out.forEach((c, k) => {
+      const j = rb.joints[k], hw = { lo: j.lo * R2D, hi: j.hi * R2D, vel: (j.velocity > 0 ? j.velocity : Math.PI) * R2D };
+      P.FIELDS.forEach(f => { const e = P.validate(f.k, c[f.k], c, hw); if (e) throw new Error(`J${k + 1}, ${f.l}: ${e}`); });
+    });
+    return out;
+  }
+  function detach() { const s = st.sim; if (s) { s.stop(); s.hook = null; s.onAbort = null; } }
+
+  function open(p) {
+    const base = getDef(p.robotId);
+    if (!base) { App.toast(`The robot model "${p.robotName || p.robotId}" is not available on this computer. Import it first.`, 'error', 8000); return false; }
+    let rb, s;
     try {
-      rb = App.Robot.create(def);
-      const defs = App.Sim.defaults(rb), sv = savedCfg(rb, defs);
-      sim = new App.Sim.Sim(rb, sv ? sv.axes : defs, sv ? sv.payload : 0);
-      sim.events.length = 0;
-      sim.log('EVENT', -1, `Robot loaded: ${rb.name}${sv ? ' (saved parameters restored)' : ' (default parameters)'}`);
-    } catch (e) {
-      console.error(e);
-      App.toast(`Robot "${def.name}" could not be loaded: ${e.message}`, 'error', 8000);
-      return false;
-    }
-    const old = App.state.sim;
-    if (old) { old.stop(); old.hook = null; old.onAbort = null; }
-    App.state.rb = rb; App.state.sim = sim;
-    App.state.viewer.setRobot(rb);
-    ui.onRobot();
-    App.ProgUI.loadForRobot();
-    App.Anim.onRobot();
-    S.ls.set('last', rb.id);
+      rb = App.Robot.create(App.Design.apply(base, p.lengths));
+      s = new App.Sim.Sim(rb, initialAxes(rb, p), p.payload || 0);
+    } catch (e) { console.error(e); App.toast('The simulation could not be opened: ' + e.message, 'error', 8000); return false; }
+    if (App.Replay.active) App.Replay.exit();
+    detach();
+    Object.assign(st, { rb, sim: s, project: JSON.parse(JSON.stringify(p)), sel: 0 });
+    App.Shell.showWorkspace();
+    st.viewer.setRobot(rb); applyEnv();
+    App.Control.loadProgram(p.program, !!p.demo);
+    s.events.length = 0; s.log('EVENT', -1, `Simulation "${p.name}" opened (${rb.name})`);
+    dirty = false;
+    App.emit('robot'); App.emit('project'); App.emit('select', 0); App.emit('live');
+    dirty = false; App.emit('project');
     return true;
-  };
+  }
+
+  // change parameters; rebuilds the robot when link lengths change
+  function apply(ch) {
+    const p = st.project, old = st.sim;
+    if (!old) return 'No simulation is open.';
+    try {
+      const axes = ch.axes ? ch.axes.map(c => Object.assign({}, c)) : old.cfg.map(c => Object.assign({}, c));
+      if (ch.payload != null && !(ch.payload >= 0 && ch.payload <= 1000)) return 'The payload must be between 0 and 1000 kg.';
+      for (let k = 0; k < axes.length; k++) for (const f of P.FIELDS) { const e = P.validate(f.k, axes[k][f.k], axes[k], old.hw[k]); if (e) return `J${k + 1}, ${f.l}: ${e}`; }
+      const payload = ch.payload != null ? ch.payload : old.payload;
+      if (ch.lengths && JSON.stringify(ch.lengths) !== JSON.stringify(p.lengths || null)) {
+        const rb = App.Robot.create(App.Design.apply(getDef(p.robotId), ch.lengths));
+        const s = new App.Sim.Sim(rb, axes, payload), cam = Object.assign({}, st.viewer.cam, { tgt: st.viewer.cam.tgt.slice() });
+        if (App.Replay.active) App.Replay.exit();
+        const prog = App.Control.getProgram();
+        if (App.Control.runner.active()) App.Control.runner.abort('model changed');
+        detach();
+        // same pose, held by the drives
+        for (let k = 0; k < s.n; k++) {
+          const q = clamp(old.q[k] * R2D, axes[k].minDeg, axes[k].maxDeg);
+          s.q[k] = q / R2D; Object.assign(s.ax[k], { target: q, ref: q, refv: 0, mode: old.ax[k].mode, manOut: old.ax[k].manOut }); s.cfg[k].mode = old.ax[k].mode; s.cfg[k].sp = q;
+        }
+        s.qPrev.set(s.q); s.bumplessIntegrators();
+        s.events = old.events; s.alarms = old.alarms; s.alarmSeq = old.alarmSeq; s.estop = old.estop;
+        p.lengths = ch.lengths.slice(); st.rb = rb; st.sim = s;
+        st.viewer.setRobot(rb); Object.assign(st.viewer.cam, cam); st.viewer.setPose(s.q); st.viewer.setSelected(st.sel);
+        App.Control.loadProgram(prog, false);
+        s.log('EVENT', -1, 'Arm geometry changed');
+        App.emit('robot');
+      } else {
+        if (ch.axes) {
+          axes.forEach((c, k) => P.FIELDS.forEach(f => { if (c[f.k] !== old.cfg[k][f.k]) old.log('EVENT', k, `${f.l} changed ${old.cfg[k][f.k]} → ${c[f.k]} ${f.u}`); }));
+          old.setConfig(axes);
+        }
+        if (payload !== old.payload) { old.log('EVENT', -1, `Payload changed ${old.payload} → ${payload} kg`); old.setPayload(payload); }
+      }
+      App.emit('config'); App.emit('changed');
+      return null;
+    } catch (e) { console.error(e); return e.message; }
+  }
+  function applyEnv() { $('#view').dataset.env = st.project ? st.project.env : 'studio'; }
+
+  // ---------- saving ----------
+  function thumb() {
+    try {
+      const v = st.viewer, d = v.disp, sel = v.sel, tn = v.trailN;
+      v.disp = { grid: false, shadow: true, reach: false, labels: false }; v.sel = -9; v.trailN = 0; v.dirty = true; v.render();
+      const cv = document.createElement('canvas'); cv.width = 320; cv.height = 240;
+      const a = v.cv.width / v.cv.height, h = a > 4 / 3 ? 240 : 320 / a, w = h * a, k = a > 4 / 3 ? 1 : 240 / h;
+      cv.getContext('2d').drawImage(v.cv, (320 - w * k) / 2, (240 - h * k) / 2, w * k, h * k);
+      v.disp = d; v.sel = sel; v.trailN = tn; v.dirty = true;
+      return cv.toDataURL('image/png');
+    } catch (e) { return st.project.thumb || null; }
+  }
+  function record() {
+    const s = st.sim;
+    return Object.assign({}, st.project, { robotName: st.rb.name, payload: s.payload, modifiedAt: new Date().toISOString(), program: App.Control.getProgram(), thumb: thumb(),
+      axes: s.cfg.map(c => { const o = {}; P.KEYS.forEach(k => { o[k] = c[k]; }); return o; }) });
+  }
+  async function store(rec) {
+    try { await App.Projects.put(rec); }
+    catch (e) { App.toast('The simulation could not be saved: ' + (e.message || e), 'error', 8000); return false; }
+    if (st.project && st.project.id !== rec.id) App.emit('project');
+    Object.assign(st.project, rec); dirty = false;
+    App.emit('project'); App.toast(`"${rec.name}" saved.`, 'ok', 2000);
+    return true;
+  }
+  async function save() { return st.project ? store(record()) : false; }
+  async function saveAs() {
+    if (!st.project) return false;
+    let name = '';
+    const ok = await App.Shell.modal('Save as', `<div class="frow"><span>Name</span><input type="text" id="saName" maxlength="60" value="${esc(st.project.name + ' (copy)')}"></div><div class="msg err" id="saMsg"></div>`,
+      [{ label: 'Cancel', value: false }, { label: 'Save', value: true, pri: true, check: async () => { name = $('#saName').value.trim(); if (!name) $('#saMsg').textContent = 'Enter a name.'; return !!name; } }]);
+    if (!ok) return false;
+    const now = new Date().toISOString(), fresh = App.Projects.create({ name, robotId: st.project.robotId, robotName: st.rb.name, env: st.project.env, payload: st.sim.payload, speedPct: st.project.speedPct, demo: st.project.demo });
+    return store(Object.assign(record(), { id: fresh.id, name, createdAt: now }));
+  }
+  async function confirmLeave() {
+    if (!st.project || !dirty) return true;
+    const v = await App.Shell.modal('Save changes?', `<p>"${esc(st.project.name)}" has unsaved changes.</p>`, [{ label: 'Cancel', value: null }, { label: "Don't save", value: 'no' }, { label: 'Save', value: 'yes', pri: true }]);
+    return v === 'no' || (v === 'yes' && (await save()));
+  }
+  async function close() {
+    if (!st.project) return true;
+    if (!(await confirmLeave())) return false;
+    if (App.Replay.active) App.Replay.exit();
+    if (App.Control.runner.active()) App.Control.runner.abort('closed');
+    detach();
+    Object.assign(st, { rb: null, sim: null, project: null, sel: 0 }); dirty = false;
+    $('.app').hidden = true;
+    App.emit('robot'); App.emit('project'); App.Shell.showStart();
+    return true;
+  }
+  App.Session = { open, save, saveAs, close, confirmLeave, apply, applyEnv, getDef, robots, refreshRobots, get dirty() { return dirty; } };
 
   // ---------- main loop ----------
-  let last = performance.now(), lastUi = 0, lastProg = 0, lastJog = 0, lastTrend = 0, rtAcc = { real: 0, sim: 0, t: 0 };
+  let last = performance.now(), lastLive = 0; const rt = { real: 0, sim: 0 };
   function frame(now) {
-    const dt = (now - last) / 1000; last = now;
-    const s = App.state.sim, v = App.state.viewer;
-    if (s) {
-      const t0 = s.t;
-      const steps = s.advance(dt);
-      if (steps && !App.Anim.replaying) v.setPose(s.q);
-      App.Anim.frame(Math.min(dt, 0.1));
-      if (steps && s.ext && now - lastProg > 100) { lastProg = now; App.ProgUI.refresh(); }
-      if (now - lastJog > 100) { lastJog = now; App.ProgUI.tick(); }
-      if (s.running) { rtAcc.real += dt; rtAcc.sim += s.t - t0; } else { rtAcc.real = 0; rtAcc.sim = 0; $('#fRt').textContent = 'RT —'; }
-      if (rtAcc.real >= 1) { $('#fRt').textContent = s.running ? `RT ${(rtAcc.sim / rtAcc.real * 100).toFixed(0)} %` : 'RT —'; rtAcc.real = 0; rtAcc.sim = 0; }
-      if (now - lastUi > 100) { lastUi = now; ui.refreshLive(); }
-      if (App.Panels.isVisible('trend') && (ui.trendDirty || (s.running && !$('#trFreeze').checked)) && now - lastTrend > 50) {
-        lastTrend = now; ui.trendDirty = false;
-        const frozen = $('#trFreeze').checked;
-        const lastS = App.Charts.drawTrend($('#cvTrend'), s, ui.sel, +$('#trWin').value, frozen ? (ui.freezeT || s.t) : s.t);
-        $('#lgSp').textContent = lastS ? App.fmt(lastS[1], 2) + '°' : '—';
-        $('#lgPv').textContent = lastS ? App.fmt(lastS[2], 2) + '°' : '—';
-        $('#lgOut').textContent = lastS ? App.fmt(lastS[3], 1) + ' %' : '—';
-      }
-      if (App.Panels.isVisible('step') && ui.stepDirty) { ui.stepDirty = false; App.Charts.drawStep($('#cvStep'), ui.lastStep); }
-    }
-    v.render();
     requestAnimationFrame(frame);
+    const dt = Math.max(0, (now - last) / 1000), s = st.sim, v = st.viewer; last = now;
+    if (!s) return;
+    const t0 = s.t, steps = s.advance(dt);
+    if (steps && !App.Replay.active) v.setPose(s.q);
+    if (s.running) { rt.real += Math.min(dt, 0.1); rt.sim += s.t - t0; } else { rt.real = rt.sim = 0; }
+    if (rt.real >= 1) { $('#sRt').textContent = `Speed ${Math.round(rt.sim / rt.real * 100)} %`; rt.real = rt.sim = 0; } else if (!s.running && $('#sRt').textContent) $('#sRt').textContent = '';
+    App.emit('frame', dt);
+    if (now - lastLive > 100) { lastLive = now; App.emit('live'); }
+    v.render();
   }
 
   async function start() {
-    ui.init();
-    App.Shell.init();
-    if (!App.selfTest()) { App.toast('Self-test of the password hash failed. Engineer login is disabled.', 'error', 10000); $('#bUser').disabled = true; }
-    try { App.state.viewer = new App.Viewer($('#view')); }
-    catch (e) { $('#viewMsg').textContent = '3D view unavailable: ' + e.message; $('#viewMsg').classList.add('on'); throw e; }
-    App.state.viewer.onSelect = k => ui.selectAxis(k);
-    new ResizeObserver(() => { ui.trendDirty = true; ui.stepDirty = true; }).observe($('#cvTrend').parentElement);
-    new ResizeObserver(() => { ui.stepDirty = true; }).observe($('#cvStep').parentElement);
-    await ui.fillRobotSelect();
-    const lastId = S.ls.get('last', null);
-    if (!(lastId && ui.getDef(lastId) && App.loadRobot(lastId))) App.loadRobot(App.Library.ids()[0]);
-    window.addEventListener('beforeunload', saveCfg);
+    App.on('changed', () => { if (st.project) setDirty(true); });
+    App.Shell.init(); App.Analysis.build();
+    App.Tree.build($('#pTree'), $('#pRun')); App.Control.build($('#pControl')); App.Start.build($('#start'));
+    try { st.viewer = new App.Viewer($('#view')); st.viewer.onSelect = k => App.Shell.select(k); }
+    catch (e) { document.body.innerHTML = `<p style="padding:40px">The 3D view cannot start: ${esc(e.message)} ArmCtrl needs WebGL. Turn on hardware acceleration or use another browser.</p>`; throw e; }
+    await refreshRobots();
+    $('.app').hidden = true;
+    App.Shell.showStart();
+    window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
     requestAnimationFrame(frame);
   }
   window.addEventListener('DOMContentLoaded', () => { start().catch(e => { console.error(e); App.toast('Start-up error: ' + e.message, 'error', 10000); }); });

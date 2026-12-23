@@ -275,7 +275,7 @@ void main(){
       this.drawParts(i => fromTf(this.T[i]), (p, i) => {
         const own = this.rb.bodies[i].owner;
         gl.uniform3fv(P.u.uAlb, p.color); gl.uniform1f(P.u.uKs, p.ks); gl.uniform1f(P.u.uSh, p.sh);
-        gl.uniform4fv(P.u.uTint, own >= 0 && own === this.sel ? SEL_TINT : own >= 0 && own === this.hover ? HOV_TINT : NO_TINT);
+        gl.uniform4fv(P.u.uTint, own === this.sel ? SEL_TINT : own >= 0 && own === this.hover ? HOV_TINT : NO_TINT);
         gl.uniformMatrix3fv(P.u.uN, false, nrm3(this.T[i].R));
       });
       if (this.trailN > 1) {
@@ -353,6 +353,11 @@ void main(){
           d += (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
         }
         if (ok) s += `<path d="${d}" fill="none" stroke="#00788A" stroke-width="2.2" marker-end="url(#arw)" pointer-events="none"/>`;
+      }
+      // tool point (selected as "tool" in the model tree)
+      if (this.sel === rb.n) {
+        const p = k.project(App.Tf.apply(this.T[rb.tcp.body], rb.tcp.point));
+        if (p) s += `<g pointer-events="none" stroke="#00788A" stroke-width="2" fill="none"><circle cx="${p[0]}" cy="${p[1]}" r="9"/><path d="M${p[0] - 15} ${p[1]}h30M${p[0]} ${p[1] - 15}v30"/></g>`;
       }
       if (this.disp.labels) {
         const placed = [];
@@ -505,7 +510,7 @@ void main(){
         const o = op; op = null;
         if (!o.moved) {
           if (o.cube) this.dirToView(o.cube.split(',').map(Number));
-          else if (o.kind === 'pick') { const [x, y] = local(e), b = this.pick(x, y); if (b >= 0 && this.rb.bodies[b].owner >= 0) this.onSelect(this.rb.bodies[b].owner); }
+          else if (o.kind === 'pick') { const [x, y] = local(e), b = this.pick(x, y); if (b >= 0) this.onSelect(this.rb.bodies[b].owner); }
         }
       };
       ov.addEventListener('pointerup', endOp);

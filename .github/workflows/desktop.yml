@@ -1,0 +1,32 @@
+# Builds the Windows program (.exe). Runs on version tags (v1.0.0, …) and by hand from the Actions tab.
+# A tag also creates a release with the installer and the portable program.
+name: Desktop build
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx electron-builder --win --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArmCtrl-windows
+          path: dist/*.exe
+          if-no-files-found: error
+      - name: Create release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.exe --title "ArmCtrl $GITHUB_REF_NAME" --generate-notes

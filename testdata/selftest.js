@@ -37,7 +37,7 @@
       // defaults are valid
       const cfg = App.Sim.defaults(rb), errs = [];
       const sim0 = new App.Sim.Sim(rb, cfg, 0);
-      cfg.forEach((c, k) => App.UI.KEYS.forEach(key => { const e = App.UI.validate(k, key, c[key], c, sim0.hw[k]); if (e) errs.push(`J${k + 1}.${key}`); }));
+      cfg.forEach((c, k) => App.Params.KEYS.forEach(key => { const e = App.Params.validate(key, c[key], c, sim0.hw[k]); if (e) errs.push(`J${k + 1}.${key}`); }));
       check(`${id}: default parameters valid`, !errs.length, errs.join(', '));
 
       for (const pl of [0, rb.payloadMax]) {
@@ -156,6 +156,44 @@
       const P = { P001: [0, 0, 0, 0, -90, 0] }, perr = src => PR.parse(src, P).errors.map(x => x.line);
       check('Parser: syntax, labels, MOVC groups', perr('MOVJ P001 VJ=200') + '' === '0' && perr('MOVC P001 V=10\nMOVC P001 V=10') + '' === '0'
         && perr('JUMP *X\nFOO\nMOVL P009 V=10') + '' === '0,1,2' && perr("*A\n' c\nMOVJ P001 VJ=10.00\nTIMER T=1\nJUMP *A\nEND") + '' === '');
+    }
+    // arm geometry (App.Design)
+    for (const id of App.Library.ids()) {
+      const V = App.V, def = App.Library.get(id), L0 = App.Design.links(def, null), rb0 = RB.create(def);
+      check(`${id}: 7 parts, original geometry kept`, L0.length === 7 && App.Design.apply(def, null) === def && App.Design.apply(def, L0.map(l => l.original)) === def);
+      const want = L0.map(l => (l.editable ? l.original * 1.3 : null)), d2 = App.Design.apply(def, want), rb2 = RB.create(d2);
+      const L2 = App.Design.links(d2, null), T0 = RB.fk(rb0, rb0.home), T2 = RB.fk(rb2, rb0.home);
+      const lerr = Math.max(...L0.map((l, i) => Math.abs(L2[i].original - (l.editable ? l.original * 1.3 : l.original))));
+      check(`${id}: link lengths ×1.3 are applied`, lerr < 1e-6, `error ${lerr.toExponential(1)} mm`);
+      // axis distances in the pose, computed independently from the forward kinematics
+      let ferr = 0; for (let i = 1; i < 6; i++) { const a = V.len(V.sub(T0[rb0.dofs[i]].t, T0[rb0.dofs[i - 1]].t)), b = V.len(V.sub(T2[rb2.dofs[i]].t, T2[rb2.dofs[i - 1]].t)); if (L0[i].editable) ferr = Math.max(ferr, Math.abs(b - a * 1.3)); }
+      check(`${id}: axes move by the new lengths`, ferr < 1e-9, ferr.toExponential(1));
+      check(`${id}: weights unchanged, inertia physical`, d2.bodies.every((b, i) => { const I = b.inertia; return b.mass === def.bodies[i].mass && (!b.mass || I[0] > 0 && I[4] > 0 && I[8] > 0 && I[0] + I[4] >= I[8] - 1e-9 && I[4] + I[8] >= I[0] - 1e-9 && I[0] + I[8] >= I[4] - 1e-9 && Math.abs(I[1] - I[3]) < 1e-9); }));
+      const s = new App.Sim.Sim(rb2, App.Sim.defaults(rb2), 0); s.start(); ticks(s, 1500);
+      const h = Math.max(...Array.from(s.q).map((x, k) => Math.abs(x * R2D - s.ax[k].target)));
+      check(`${id}: lengthened arm holds its position`, s.running && h < 0.05, `${h.toFixed(4)}°`);
+      const g1 = RB.gravity(rb0, rb0.home), heavy = RB.create(Object.assign({}, def, { bodies: def.bodies.map((b, i) => (i === rb0.dofs[2] ? Object.assign({}, b, { mass: b.mass * 2 }) : b)) })), g2 = RB.gravity(heavy, rb0.home);
+      check(`${id}: weight changes the load`, Math.abs(g2[1] - g1[1]) > 1e-3 || Math.abs(g2[2] - g1[2]) > 1e-3);
+    }
+    { // a stretched solid box must get the inertia of the longer box
+      const box = (m, a, b, c) => [m * (b * b + c * c) / 12, 0, 0, 0, m * (a * a + c * c) / 12, 0, 0, 0, m * (a * a + b * b) / 12];
+      const J = { name: 'j', type: 'revolute', R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [0, 0, 0.4], axis: [0, 1, 0], lo: -1, hi: 1, effort: 1, velocity: 1, damping: 0, friction: 0 };
+      const d = { bodies: [{ name: 'a', parent: -1, mass: 3, com: [0, 0, 0.2], inertia: box(3, 0.1, 0.2, 0.4), visuals: [] }, { name: 'b', parent: 0, mass: 1, com: [0, 0, 0], inertia: box(1, 1, 1, 1), visuals: [], joint: J }], tcp: { body: 1, point: [0, 0, 0] }, reach: 1, home: [0] };
+      const r = App.Design.apply(d, [600, null]).bodies[0], ref = box(3, 0.1, 0.2, 0.6);
+      check('Stretched box has the exact inertia', r.inertia.every((x, i) => Math.abs(x - ref[i]) < 1e-9) && Math.abs(r.com[2] - 0.3) < 1e-9);
+    }
+    { // project files
+      const P = App.Projects, id = App.Library.ids()[0], def = App.Library.get(id), rb = RB.create(def);
+      const p = P.create({ name: 'Test', robotId: id, robotName: def.name }), cfg = App.Sim.defaults(rb);
+      check('Project: new record is valid', P.validate(p) === null, P.validate(p) || '');
+      p.axes = cfg.map(c => { const o = {}; App.Params.KEYS.forEach(k => { o[k] = c[k]; }); return o; });
+      p.program = { name: 'JOB1', src: 'NOP\nEND\n', pos: { P001: [0, 1, 2, 3, 4, 5] } }; p.extra = 'x';
+      const r = P.fromFile(P.toFile(p, def)).record;
+      check('Project: file round trip', r.axes.every((c, k) => App.Params.KEYS.every(x => c[x] === p.axes[k][x])) && JSON.stringify([r.program, r.name]) === JSON.stringify([p.program, p.name]) && r.id !== p.id && !('extra' in r));
+      const refused = f => { const c = JSON.parse(JSON.stringify(p)); f(c); return !!P.validate(c); };
+      check('Project: damaged records are refused', refused(c => { c.axes[2].kp = -1; }) && refused(c => { c.axes.pop(); }) && refused(c => { c.program.pos.P001 = [1]; }) && refused(c => { c.thumb = 'javascript:x'; }) && refused(c => { c.lengths = 5; }) && refused(c => { c.env = '"><b>'; }));
+      let bad = 0; for (const t of ['', '{}', '[1]', '{"format":"armctrl-program"}']) try { P.fromFile(t); } catch (e) { bad++; }
+      check('Project: wrong files are refused', bad === 4);
     }
     const failed = results.filter(r => !r.ok);
     return { passed: results.length - failed.length, failed: failed.length, results };

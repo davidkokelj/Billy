@@ -1,7 +1,7 @@
 // ArmCtrl desktop shell (Electron). The web app is served from the app:// scheme so that the
 // Content-Security-Policy ('self'), localStorage and IndexedDB behave as on a web server.
 'use strict';
-const { app, BrowserWindow, Menu, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, dialog, Menu, net, protocol, shell } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -28,6 +28,12 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(ORIGIN + '/')) e.preventDefault(); });
+  // unsaved changes: the page asks to stay, so show a native question
+  win.webContents.on('will-prevent-unload', e => {
+    const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Close without saving', 'Cancel'], defaultId: 1, cancelId: 1,
+      title: 'ArmCtrl', message: 'The open simulation has unsaved changes.', detail: 'Close ArmCtrl without saving them?' });
+    if (r === 0) e.preventDefault();
+  });
   win.loadURL(ORIGIN + '/index.html');
   return win;
 }
