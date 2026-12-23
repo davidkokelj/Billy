@@ -1,9 +1,12 @@
-# Builds the Windows program (.exe). Runs on version tags (v1.0.0, …) and by hand from the Actions tab.
+# Builds the Windows program (.exe). Runs on version tags (v1.0.0, …), when the
+# desktop files change, and by hand from the Actions tab.
 # A tag also creates a release with the installer and the portable program.
 name: Desktop build
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['electron/**', 'package.json', 'tools/smoke.js', '.github/workflows/desktop.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -19,6 +22,8 @@ jobs:
       - run: npx electron-builder --win --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Start the program and run a simulation
+        run: node tools/smoke.js dist/win-unpacked/ArmCtrl.exe
       - uses: actions/upload-artifact@v4
         with:
           name: ArmCtrl-windows
