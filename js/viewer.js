@@ -126,7 +126,7 @@ void main(){
       this.warnings = []; this.ghost = null;        // see setWarnings, setGhost
       this.meshes = new Map();                      // workstation meshes on the graphics card, by type, size and colour
       this.ref = false;                             // true: the robot is only shown as a reference and can't be picked
-      this.edit = null;                             // workstation window: { down(e, x, y), overlay(k) }, see workstation.js
+      this.edit = null;                             // workstation window: { down(e, x, y), hover(x, y, e), overlay(k) }, see workstation.js
       this.initGL();
       this.buildNav();
       this.bindInput();
@@ -210,7 +210,7 @@ void main(){
       this.meshes.forEach(m => { m.used = false; });
       this.items = (w && w.items || []).map(it => {
         const o = it.o || it;
-        return { it, id: it.id, name: o.name, mesh: this.mesh([o.type, o.size, o.color].join('|'), () => it.visuals || App.Cell.visuals(o)) };
+        return { it, id: it.id, name: o.name, mesh: this.mesh([o.type, o.size, o.color, o.pts || ''].join('|'), () => it.visuals || App.Cell.visuals(o)) };
       });
       const t = w && w.tool;
       this.toolMesh = t && App.Tools && App.Tools.visuals ? this.mesh('tool|' + t.type, () => App.Tools.visuals(t)) : null;
@@ -800,6 +800,7 @@ void main(){
         const t = e.target;
         if (t.classList.contains('vc') || t.closest('.vc-home') || t.closest('.jt')) { ov.style.cursor = 'pointer'; return; }
         if (t.closest('[data-h]')) { ov.style.cursor = 'grab'; return; }
+        if (this.edit && this.edit.hover && this.tool === 'select') { const c = this.edit.hover(...local(e), e); if (c) { lastMove = null; this.setHover(-1, null); ov.style.cursor = c; return; } }
         if (this.tool !== 'select') { ov.style.cursor = this.CURSOR[this.tool]; return; }
         lastMove = local(e);
         if (!hoverQueued) {
@@ -824,7 +825,7 @@ void main(){
       };
       ov.addEventListener('pointerup', endOp);
       ov.addEventListener('pointercancel', endOp);
-      ov.addEventListener('pointerleave', () => { lastMove = null; if (!op) this.setHover(-1, null); });
+      ov.addEventListener('pointerleave', () => { lastMove = null; if (!op && this.edit && this.edit.hover) this.edit.hover(null); if (!op) this.setHover(-1, null); });
       ov.addEventListener('wheel', e => {
         e.preventDefault();
         const k = this.camera(this.W, this.H), [mx, my] = local(e), c = this.cam;

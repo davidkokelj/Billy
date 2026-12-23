@@ -22,7 +22,9 @@
     rack: { label: 'Rack', size: [600, 300, 600], min: [150, 100, 150], max: [3000, 1500, 3000], part: false, color: '#8A949E' },
     weldment: { label: 'Weldment', size: [240, 120, 80], min: [40, 40, 25], max: [3000, 1500, 1500], part: false, color: '#9BA2A8' },
     fixture: { label: 'Fixture', size: [400, 250, 80], min: [100, 60, 30], max: [3000, 2000, 1000], part: false, color: '#5C6670' },
+    extrusion: { label: 'Extrusion', size: [200, 200, 100], min: [5, 5, 5], max: [5000, 5000, 3000], part: false, color: '#8A949E', sketch: true }, // made from an outline that was drawn
   };
+  const MAX_POINTS = 24;
   Object.keys(TYPES).forEach(k => { TYPES[k].icon = k; });
 
   // ---------- data ----------
@@ -42,6 +44,14 @@
     if (!Array.isArray(o.size) || o.size.length !== 3) return 'the size is missing';
     for (let i = 0; i < 3; i++) if (!num(o.size[i], T.min[i], T.max[i])) return `the size in ${'XYZ'[i]} must be between ${T.min[i]} and ${T.max[i]} mm`;
     if (o.type === 'cylinder' && Math.abs(o.size[0] - o.size[1]) > 1e-6) return 'the diameters in X and Y must be equal';
+    if (o.type === 'extrusion') {
+      const P = o.pts;
+      if (!Array.isArray(P) || P.length < 3 || P.length > MAX_POINTS) return `the outline must have 3 to ${MAX_POINTS} points`;
+      if (!P.every(p => Array.isArray(p) && p.length === 2 && p.every(x => num(x, -10000, 10000)))) return 'the outline is not valid';
+      const Q = G.tidy(P);
+      if (Q.length < 3 || Math.abs(G.area(Q)) < 1) return 'the outline has no area';
+      if (G.crosses(Q)) return 'the lines of the outline cross';
+    }
     const e = poseError(o); if (e) return e;
     if (o.color != null && !(typeof o.color === 'string' && COL_RE.test(o.color))) return 'the colour is not valid';
     if (o.part != null && typeof o.part !== 'boolean') return 'the setting "movable" is not valid';
@@ -84,7 +94,7 @@
       objects: (cell.objects || []).map(o => {
         const part = !!o.part, c = o.type === 'conveyor';
         return { id: o.id, type: o.type, name: o.name.trim(), size: o.size.slice(), p: o.p.slice(), r: (o.r || [0, 0, 0]).slice(), color: (o.color || TYPES[o.type].color).toUpperCase(),
-          part, mass: part ? (o.mass == null ? 0.2 : o.mass) : 0, speed: c ? o.speed || 0 : 0 };
+          part, mass: part ? (o.mass == null ? 0.2 : o.mass) : 0, speed: c ? o.speed || 0 : 0, ...(o.type === 'extrusion' ? { pts: G.tidy(o.pts).map(p => p.map(r3)) } : null) };
       }),
       frames: (cell.frames || []).map(f => ({ n: f.n, name: (f.name || `User frame ${f.n}`).trim(), p: f.p.slice(), r: (f.r || [0, 0, 0]).slice() })).sort((a, b) => a.n - b.n),
     };
@@ -94,7 +104,7 @@
     if (!T) return null;
     let i = 1; while (ids.has('o' + i)) i++;
     let name = T.label; for (let k = 2; names.has(name.toLowerCase()); k++) name = `${T.label} ${k}`;
-    return { id: 'o' + i, type, name, size: T.size.slice(), p: [500, 0, 0], r: [0, 0, 0], color: T.color, part: false, mass: 0, speed: type === 'conveyor' ? 100 : 0 };
+    return { id: 'o' + i, type, name, size: T.size.slice(), p: [500, 0, 0], r: [0, 0, 0], color: T.color, part: false, mass: 0, speed: type === 'conveyor' ? 100 : 0, ...(T.sketch ? { pts: [[-100, -100], [100, -100], [100, 100], [-100, 100]] } : null) };
   }
   function newFrame(cell) { // next free number, or null
     const used = new Set(((cell && cell.frames) || []).map(f => f.n));
@@ -180,9 +190,16 @@
       return out;
     },
   };
+  // outline in the size of the object, origin in the middle
+  function outline(o) {
+    const P = G.tidy(o.pts), b = [0, 1].map(i => { const x = P.map(p => p[i]), a = Math.min(...x), c = Math.max(...x); return { m: (a + c) / 2, k: o.size[i] / (c - a) }; });
+    return P.map(p => [(p[0] - b[0].m) * b[0].k, (p[1] - b[1].m) * b[1].k]);
+  }
+  SHAPES.extrusion = ([, , z], o) => { const P = outline(o); return [{ poly: P, z0: 0, z1: z, col: 'main', only: 'look' }].concat(G.convexParts(P).map(q => ({ poly: q, z0: 0, z1: z, only: 'solid' }))); };
+  const prims = o => SHAPES[o.type](o.size, o);
   const plate = ([, y, z]) => clamp(Math.min(y, z) * 0.08, 3, 25); // sheet thickness of the weldment
-  const visuals = o => G.primVisuals(SHAPES[o.type](o.size), { main: { a: hex(o.color || TYPES[o.type].color), ks: 0.18, sh: 24 }, dark: DARK, steel: STEEL, belt: BELT }).map(({ move, ...v }) => v);
-  const solids = o => G.primSolids(SHAPES[o.type](o.size)).map(s => s.pts);
+  const visuals = o => G.primVisuals(prims(o), { main: { a: hex(o.color || TYPES[o.type].color), ks: 0.18, sh: 24 }, dark: DARK, steel: STEEL, belt: BELT }).map(({ move, ...v }) => v);
+  const solids = o => G.primSolids(prims(o)).map(s => s.pts);
   function bounds(o) {
     const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
     solids(o).forEach(s => s.forEach(p => { for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], p[i]); mx[i] = Math.max(mx[i], p[i]); } }));
@@ -196,7 +213,7 @@
     if (!c.objects.length) out.push('No objects, only the floor at z = 0.');
     c.objects.forEach(o => {
       const what = o.part ? `movable part (${o.type}, ${r3(o.mass)} kg)` : `fixed ${o.type}`;
-      out.push(`- ${o.name}: ${what}, size ${list(o.size)}, position ${list(o.p)}${o.r.some(x => x) ? `, rotation ${list(o.r)}` : ''}, top at z = ${r3(topOf(o))}${o.speed ? `, belt moves along its local +x with ${r3(o.speed)} mm/s and stops the first part at its end` : ''}`);
+      out.push(`- ${o.name}: ${what}, size ${list(o.size)}${o.pts ? `, outline seen from above ${outline(o).map(p => `(${list(p)})`).join(' ')}` : ''}, position ${list(o.p)}${o.r.some(x => x) ? `, rotation ${list(o.r)}` : ''}, top at z = ${r3(topOf(o))}${o.speed ? `, belt moves along its local +x with ${r3(o.speed)} mm/s and stops the first part at its end` : ''}`);
     });
     c.frames.forEach(f => out.push(`- User frame UF${f.n} "${f.name}": origin ${list(f.p)}${f.r.some(x => x) ? `, rotation ${list(f.r)}` : ''}`));
     return out.join('\n');
@@ -246,5 +263,5 @@
     return clean(Object.assign({ name: t.name }, BUILD[id](L, 0.55, Math.round(clamp(L * 0.18, 80, 200)))));
   }
 
-  App.Cell = { TYPES, TEMPLATES, empty, validate, clean, template, newObject, newFrame, toT, fromT, pose, visuals, solids, bounds, text: describe, MAX_OBJECTS, MAX_FRAMES };
+  App.Cell = { TYPES, TEMPLATES, empty, validate, clean, template, newObject, newFrame, toT, fromT, pose, prims, visuals, solids, bounds, text: describe, MAX_OBJECTS, MAX_FRAMES, MAX_POINTS };
 })();

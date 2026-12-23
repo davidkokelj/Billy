@@ -200,3 +200,9 @@ col.where(pair, q)                  → { p:[x,y,z] middle between the closest p
 - Every number that comes from a file, another window or the assistant is validated before use. Text goes into HTML only through `App.esc`.
 - Nothing may crash when a file of another owner isn't finished yet; test with small stubs and report missing parts.
 - No `eval`, inline scripts or outside resources. The only outside addresses are `https://generativelanguage.googleapis.com` and `https://api.anthropic.com` (assistant).
+
+## 1.3: modeling
+- New object type `extrusion`: `pts` = closed outline [[x, y], …] in mm (3–24 points, lines must not cross), scaled to `size`; fixed objects only. Collision checks use convex pieces (`App.Geom.convexParts`).
+- `App.Pick` (js/pick.js): faces of the objects, ray hit, snap points, `frameAt` for user frames. No state.
+- Workstation window: `S.op` is the running tool (sketch → extrude, or frame), `S.giz` the arrows or rings of the selection, `S.axes` own or base axes. `viewer.edit.hover(x, y)` gets the pointer while a tool runs.
+- Programming window: scroll bars for the program tabs and the text are always shown when they are needed.

@@ -89,6 +89,69 @@
       for (let i = 0; i < n; i++) m.f.push(c, c + 1 + i, c + 1 + (i + 1) % n);
     }
   }
+  // ---------- closed outlines (any shape, no holes) ----------
+  const turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const area = P => P.reduce((s, a, i) => { const b = P[(i + 1) % P.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
+  // without double points and points on a straight line, against the clock
+  function tidy(P) {
+    let Q = P.map(p => p.slice()), again = true;
+    while (again && Q.length > 2) {
+      again = false;
+      for (let i = 0; i < Q.length; i++) {
+        const a = Q[(i + Q.length - 1) % Q.length], b = Q[i], c = Q[(i + 1) % Q.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6 || Math.abs(turn(a, b, c)) <= 1e-6 * Math.max(1, l)) { Q.splice(i, 1); again = true; break; }
+      }
+    }
+    return area(Q) < 0 ? Q.reverse() : Q;
+  }
+  // true when two sides that are not neighbours meet
+  function crosses(P) {
+    const n = P.length, on = (a, b, p) => Math.min(a[0], b[0]) <= p[0] && p[0] <= Math.max(a[0], b[0]) && Math.min(a[1], b[1]) <= p[1] && p[1] <= Math.max(a[1], b[1]);
+    for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const a = P[i], b = P[(i + 1) % n], c = P[j], d = P[(j + 1) % n], s = [turn(a, b, c), turn(a, b, d), turn(c, d, a), turn(c, d, b)].map(x => (Math.abs(x) < 1e-9 ? 0 : Math.sign(x)));
+      if (s[0] * s[1] < 0 && s[2] * s[3] < 0) return true;
+      if ((!s[0] && on(a, b, c)) || (!s[1] && on(a, b, d)) || (!s[2] && on(c, d, a)) || (!s[3] && on(c, d, b))) return true;
+    }
+    return false;
+  }
+  function triangles(P) { // corner numbers; P against the clock
+    const I = P.map((_, i) => i), out = [];
+    while (I.length > 3) {
+      let k = -1;
+      for (let i = 0; i < I.length && k < 0; i++) {
+        const a = I[(i + I.length - 1) % I.length], b = I[i], c = I[(i + 1) % I.length], A = P[a], B = P[b], C = P[c];
+        if (turn(A, B, C) <= 1e-9) continue;
+        if (!I.some(x => x !== a && x !== b && x !== c && turn(A, B, P[x]) >= -1e-9 && turn(B, C, P[x]) >= -1e-9 && turn(C, A, P[x]) >= -1e-9)) { out.push([a, b, c]); k = i; }
+      }
+      if (k < 0) break; // damaged outline
+      I.splice(k, 1);
+    }
+    if (I.length === 3) out.push(I);
+    return out;
+  }
+  // the outline as few convex pieces, for the collision checks
+  function convexParts(P) {
+    const L = triangles(P), convex = X => X.every((_, i) => turn(P[X[i]], P[X[(i + 1) % X.length]], P[X[(i + 2) % X.length]]) >= -1e-9);
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      const A = L[i], B = L[j]; let done = false;
+      for (let x = 0; x < A.length && !done; x++) for (let y = 0; y < B.length && !done; y++) {
+        if (A[x] !== B[(y + 1) % B.length] || A[(x + 1) % A.length] !== B[y]) continue;
+        const X = []; for (let s = 1; s <= A.length; s++) X.push(A[(x + s) % A.length]); for (let s = 2; s < B.length; s++) X.push(B[(y + s) % B.length]);
+        if (convex(X)) { L[i] = X; L.splice(j, 1); done = true; }
+      }
+      if (done) j = i;
+    }
+    return L.map(X => X.map(i => P[i]));
+  }
+  function prism(m, P, z0, z1) {
+    const n = P.length, T = triangles(P);
+    P.forEach((a, i) => {
+      const b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, N = [(b[1] - a[1]) / l, (a[0] - b[0]) / l, 0], c = m.v.length;
+      m.v.push([a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]); m.n.push(N, N, N, N); m.f.push(c, c + 1, c + 2, c, c + 2, c + 3);
+    });
+    for (const [z, s] of [[z0, -1], [z1, 1]]) { const c = m.v.length; P.forEach(p => { m.v.push([p[0], p[1], z]); m.n.push([0, 0, s]); }); T.forEach(t => m.f.push(c + t[0], c + t[1], c + t[2])); }
+  }
   function box(m, c, size) {
     const [sx, sy, sz] = size.map(x => x / 2);
     const faces = [
@@ -218,6 +281,7 @@
   // only:'solid' = collision shape without a picture, only:'look' = picture without a collision shape; move: see App.Tools
   const RIM = 24;
   function primMesh(m, p) {
+    if (p.poly) { prism(m, p.poly, p.z0, p.z1); return; }
     if (p.box) {
       const s = p.size, f = Math.min(p.f || 0, Math.min(...s) * 0.4);
       if (!(f > 0)) { box(m, p.box, s); return; }
@@ -235,7 +299,8 @@
   // corner points [m] of one primitive
   function primPoints(p) {
     const out = [];
-    if (p.box) { for (const i of [-1, 1]) for (const j of [-1, 1]) for (const k of [-1, 1]) out.push([p.box[0] + i * p.size[0] / 2, p.box[1] + j * p.size[1] / 2, p.box[2] + k * p.size[2] / 2]); }
+    if (p.poly) p.poly.forEach(q => out.push([q[0], q[1], p.z0], [q[0], q[1], p.z1]));
+    else if (p.box) { for (const i of [-1, 1]) for (const j of [-1, 1]) for (const k of [-1, 1]) out.push([p.box[0] + i * p.size[0] / 2, p.box[1] + j * p.size[1] / 2, p.box[2] + k * p.size[2] / 2]); }
     else {
       const a = V.nrm(p.axis), u = V.nrm(Math.abs(a[2]) < 0.9 ? V.cross(a, [0, 0, 1]) : V.cross(a, [1, 0, 0])), w = V.cross(a, u);
       for (const [t, r] of [[0, p.r], [p.len, p.r1 == null ? p.r : p.r1]]) for (let i = 0; i < RIM; i++) {
@@ -258,5 +323,5 @@
   }
   const primSolids = list => list.filter(p => p.only !== 'look').map(p => ({ pts: primPoints(p), move: p.move || 0 }));
 
-  App.Geom = { newMesh, arc, rprof, lathe, hull, circles, extrude, box, sphere, finalize, transform, computeNormals, massProps, inertiaFrom, bounds, primVisuals, primSolids };
+  App.Geom = { newMesh, arc, rprof, lathe, hull, circles, extrude, box, sphere, finalize, transform, computeNormals, massProps, inertiaFrom, bounds, primVisuals, primSolids, area, tidy, crosses, triangles, convexParts };
 })();

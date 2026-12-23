@@ -57,11 +57,14 @@ Every window can be minimised to the edge of the screen, resized with its divide
 ## Workstation, tools and frames
 
 - **Workstation:** the objects around the robot: tables, bins, fences, conveyors and movable parts. Choose a
-  ready-made one or create your own in a separate window with simple modelling tools. It is saved with the
+  ready-made one or create your own in a separate window. It is saved with the
   simulation, and its objects take part in the collision checks.
+- **Modeling:** **Sketch** (S) draws a rectangle, a circle or a closed outline on the floor or on a flat face and gives
+  it a height. **Move** (M) and **Rotate** (R) work with arrows and rings (15° steps, Shift: 1°) or typed values.
 - **Tools:** a gripper that picks up parts and a welding torch that draws the seam. Tool 0 is the bare flange.
   The tool centre point (TCP) of a new tool has to be set in the model tree before the tool can be used.
-- **Frames:** Base, Tool (always at the TCP) and up to nine user frames, UF1 to UF9, placed in the workstation.
+- **Frames:** Base, Tool (always at the TCP) and up to nine user frames, UF1 to UF9. **User frame** (F) places one with a
+  click on a face, a corner or the centre of a circle; keep the button down to turn it in steps of 15°.
 
 ## Collision protection
 

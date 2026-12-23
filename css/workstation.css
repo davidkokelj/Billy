@@ -16,7 +16,8 @@
 
 .ws-main{flex:1;min-height:0;display:flex}
 .ws-left,.ws-right{background:var(--panel);display:flex;flex-direction:column;flex:none;min-height:0}
-.ws-left{width:252px;border-right:1px solid var(--line)}
+.ws-more{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;border-top:1px solid var(--line2)}
+.ws-left{width:268px;border-right:1px solid var(--line)}
 .ws-right{width:284px;border-left:1px solid var(--line);overflow-y:auto}
 .ws h4{font-size:13px;font-weight:600;padding:6px 10px;background:var(--panel2);border-bottom:1px solid var(--line2);flex:none}
 .ws h4 span{font-weight:400;color:var(--muted);float:right}
@@ -25,7 +26,7 @@
 .ws-add button:hover:not(:disabled){border-color:var(--accent)}
 .ws-add .ic{color:var(--accent-d)}
 .ws-add span{overflow:hidden;text-overflow:ellipsis}
-.ws-list{flex:1;min-height:60px;overflow:auto;padding:2px 0;outline-offset:-2px}
+.ws-list{flex:1 0 auto;min-height:60px;overflow:auto;padding:2px 0;outline-offset:-2px}
 .ws-it{display:flex;align-items:center;gap:7px;height:28px;padding:0 8px 0 10px;cursor:pointer;font-size:13px}
 .ws-it:hover{background:var(--panel2)}
 .ws-it.on{background:var(--accent-l);box-shadow:inset 3px 0 0 var(--accent)}
@@ -58,11 +59,21 @@
 .ws-err{color:var(--alarm);font-size:13px;padding:0 10px}
 .ws-err:not(:empty){padding:6px 10px;background:var(--alarm-l)}
 .ws-warn{display:flex;gap:7px;padding:7px 10px;background:var(--warn-l);font-size:13px;border-bottom:1px solid #E8D7A6}
-.ws-place{display:flex;gap:12px;align-items:center;margin-top:6px}
-.ws-pts{display:grid;grid-template-columns:repeat(3,26px);gap:3px;padding:5px;border:1px solid var(--line);background:var(--panel2);flex:none}
-.ws-pts button{min-height:0;height:24px;padding:0;display:grid;place-items:center}
-.ws-pts button::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted)}
-.ws-pts button:hover:not(:disabled)::after{background:var(--accent)}
+.ws-pick{width:100%;margin-bottom:6px}
+/* tools */
+.ws-tools{padding-bottom:4px}
+.ws-tools button.on .ic{color:inherit}
+.ws-op{padding:4px 8px 8px;font-size:13px;flex:none}
+.ws-op fieldset{border:0;min-width:0;display:grid;gap:7px}
+.ws-op p{color:var(--muted);font-size:12.5px;line-height:17px}
+.ws-op .seg button{padding:2px 3px;font-size:12.5px}
+.ws-op .ws-err{padding:0}
+.ws-op .ws-err:empty{display:none}
+.ws-op .ws-err:not(:empty){padding:5px 7px}
+.ws-by{display:grid;gap:5px}
+.ws-by b{font-weight:600}
+.ws-ok{display:flex;gap:6px}
+.ws-ok button{flex:1}
 .ws-help{padding:8px 10px;font-size:13px;color:var(--muted)}
 .ws-help table{font-size:12px;margin-top:4px}
 .ws-help td{white-space:normal;padding:3px 6px 3px 0;vertical-align:top}

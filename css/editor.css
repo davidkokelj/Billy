@@ -97,8 +97,8 @@
 
 /* tabs, hint bar */
 .ed-main{flex:1;min-width:0;display:flex;flex-direction:column}
-.ed-tabs{display:flex;flex:none;height:32px;background:var(--panel2);border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
-.ed-tab{display:flex;align-items:center;gap:6px;padding:0 4px 0 12px;border-right:1px solid var(--line2);cursor:pointer;white-space:nowrap;font-size:13px;color:var(--muted);max-width:200px;flex:none}
+.ed-tabs{display:flex;flex:none;background:var(--panel2);border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden}
+.ed-tab{display:flex;align-items:center;gap:6px;height:32px;padding:0 4px 0 12px;border-right:1px solid var(--line2);cursor:pointer;white-space:nowrap;font-size:13px;color:var(--muted);max-width:200px;flex:none}
 .ed-tab>span{overflow:hidden;text-overflow:ellipsis}
 .ed-tab.on{background:var(--panel);color:var(--text);font-weight:600;box-shadow:inset 0 2px 0 var(--accent)}
 .ed-tab button{border:0;background:transparent;min-height:0;padding:3px}
@@ -113,6 +113,14 @@
 /* text: the text box lies exactly over the coloured layer; both use .ed-font */
 .ed-area{flex:1;min-height:0;position:relative}
 .ed-scroll{position:absolute;inset:0;overflow:auto;outline:none}
+/* scroll bars that are always there when something does not fit, and wide enough to grab */
+.ed-scroll::-webkit-scrollbar{width:12px;height:12px}
+.ed-tabs::-webkit-scrollbar{height:10px}
+.ed-scroll::-webkit-scrollbar-track,.ed-tabs::-webkit-scrollbar-track,.ed-scroll::-webkit-scrollbar-corner{background:var(--panel2)}
+.ed-scroll::-webkit-scrollbar-thumb,.ed-tabs::-webkit-scrollbar-thumb{background:#8A949E;background-clip:padding-box;border:2px solid transparent;border-radius:6px;min-width:36px;min-height:36px}
+.ed-scroll::-webkit-scrollbar-thumb:hover,.ed-tabs::-webkit-scrollbar-thumb:hover{background-color:var(--muted)}
+/* only for other browsers: in Chromium these two would switch the rules above off */
+@supports not selector(::-webkit-scrollbar){.ed-scroll,.ed-tabs{scrollbar-color:#8A949E var(--panel2)}}
 .ed-sheet{display:flex;min-width:100%;min-height:100%;position:relative}
 .ed-gutter{position:sticky;left:0;flex:none;width:54px;background:var(--panel);border-right:1px solid var(--line2);z-index:3;cursor:default;user-select:none}
 .ed-text{position:relative;flex:1;min-width:0;overflow:clip}

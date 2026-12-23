@@ -1473,8 +1473,10 @@
       : '<div class="ed-none">No problems. Use Check to test the motions too.</div>');
   }
   function renderTabs() {
-    setHtml($e('tabs'), [...ui.docs.values()].map(d => `<div class="ed-tab${d.id === ui.id ? ' on' : ''}" data-act="tab" data-id="${esc(d.id)}" role="tab" tabindex="0" aria-selected="${d.id === ui.id}" title="${esc(d.name)} – ${esc(d.robotName)}"><span>${esc(d.name)}</span>${dirty(d) || d.gone ? '<i class="ed-dot" title="Not saved yet"></i>' : ''}<button data-act="close" data-id="${esc(d.id)}" title="Close" aria-label="Close ${esc(d.name)}">${App.icon('close')}</button></div>`).join(''));
-    $e('tabs').hidden = !ui.docs.size;
+    const tabs = $e('tabs'), left = tabs.scrollLeft;
+    setHtml(tabs, [...ui.docs.values()].map(d => `<div class="ed-tab${d.id === ui.id ? ' on' : ''}" data-act="tab" data-id="${esc(d.id)}" role="tab" tabindex="0" aria-selected="${d.id === ui.id}" title="${esc(d.name)} – ${esc(d.robotName)}"><span>${esc(d.name)}</span>${dirty(d) || d.gone ? '<i class="ed-dot" title="Not saved yet"></i>' : ''}<button data-act="close" data-id="${esc(d.id)}" title="Close" aria-label="Close ${esc(d.name)}">${App.icon('close')}</button></div>`).join(''));
+    tabs.hidden = !ui.docs.size;
+    if (tabs.scrollLeft !== left) tabs.scrollLeft = left;
   }
   function renderBar() {
     const d = cur(), b = $e('bar'), s = st(); let h = '', c = '';
@@ -1897,6 +1899,13 @@
     $e('fq').addEventListener('input', () => { computeHits(); findNext(1, true); });
     $e('palq').addEventListener('input', paintPal);
     $e('palq').addEventListener('blur', () => closePal(false));
+
+    // the mouse wheel moves the program tabs left and right
+    $e('tabs').addEventListener('wheel', e => {
+      const t = e.currentTarget, d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode ? 32 : 1);
+      if (e.ctrlKey || t.scrollWidth <= t.clientWidth) return;
+      e.preventDefault(); t.scrollLeft += d;
+    }, { passive: false });
 
     const sp = $e('split');
     sp.addEventListener('pointerdown', e => {

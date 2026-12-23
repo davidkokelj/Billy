@@ -3,7 +3,7 @@
 'use strict';
 (function () {
   const { $, $$, esc, fmt, V, M, D, clamp } = App, ls = App.Store.ls, Cell = App.Cell, Auth = App.Auth;
-  const NAME = 'ArmCtrl Workstation', ANGLE = { 1: 1, 10: 5, 50: 15 }; // turning step for each grid step
+  const NAME = 'ArmCtrl Workstation', r3 = x => { const v = Math.round(x * 1000) / 1000; return v === 0 ? 0 : v; };
   const AXC = ['#C62828', '#2E7D32', '#1565C0'], AXN = ['X', 'Y', 'Z'];
   const clone = o => JSON.parse(JSON.stringify(o)), eng = () => Auth.isEng();
   const link = App.Link.connect();
@@ -13,6 +13,7 @@
     robots: [], rb: null, hulls: [], tool: null, lengths: null,
     cell: Cell.empty(), base: '', sel: null, undo: [], redo: [], lastKey: null, lastAt: 0, clip: null, dragNo: 0,
     snap: [1, 10, 50].includes(ls.get('cell.snap')) ? ls.get('cell.snap') : 10,
+    giz: 'move', axes: ls.get('cell.axes') === 'base' ? 'base' : 'own', op: null, ghost: null, live: null, by: null,
     loaded: false, simName: '', simState: 'wait', misses: 0, draftAt: null, warn: new Map(),
   };
   let viewer = null;
@@ -29,7 +30,9 @@
     pedestal: '<path d="M6 4.5H18V7.5H6ZM9 7.5V17.5M15 7.5V17.5M5 17.5H19V20H5Z"/>', conveyor: '<path d="M5.5 8H18.5A2.5 2.5 0 0 1 18.5 13H5.5A2.5 2.5 0 0 1 5.5 8ZM6 13V20M18 13V20M9 10.5H15M13 9L15 10.5L13 12"/>',
     rack: '<path d="M5 4V20M19 4V20M5 8.5H19M5 15H19"/>', weldment: '<path d="M3 16H21V19.5H3ZM10.5 16V5H13.5V16"/>',
     fixture: '<path d="M3 16H21V19.5H3ZM5.5 16V10H10M18.5 16V10H14"/>', part: '<path d="M7 9H17V19H7ZM12 6V2.5M12 2.5L10 4.5M12 2.5L14 4.5"/>',
-    frame: '<path d="M7 17V5M7 5L5 7.5M7 5L9 7.5M7 17H19M19 17L16.5 15M19 17L16.5 19M7 17L12 12"/>', warn: '<path d="M12 4L21 19.5H3ZM12 10V14.5M12 17V17.3"/>',
+    frame: '<path d="M7 17V5M7 5L5 7.5M7 5L9 7.5M7 17H19M19 17L16.5 15M19 17L16.5 19M7 17L12 12"/>', sketch: '<path d="M4 20H20M4 20V8M7 17V9.5H15V17ZM15.5 7L18.5 4L20.5 6L17.5 9"/>', extrusion: '<path d="M4 9L9 5.5H20L15 9V12H10V19H4ZM15 9H4M15 12L20 8.5V5.5M10 19L14.5 15.5V12"/>',
+    move: '<path d="M12 3V21M3 12H21M12 3L9.5 5.5M12 3L14.5 5.5M12 21L9.5 18.5M12 21L14.5 18.5M3 12L5.5 9.5M3 12L5.5 14.5M21 12L18.5 9.5M21 12L18.5 14.5"/>', rotate: '<path d="M19.5 12A7.5 7.5 0 1 1 16.5 6M17 2.5V6.5H13"/>',
+    warn: '<path d="M12 4L21 19.5H3ZM12 10V14.5M12 17V17.3"/>',
   };
   const ic = n => (ICON[n] ? svg(ICON[n]) : App.icon(n));
 
@@ -39,7 +42,7 @@
   const cur = (c = S.cell) => (!S.sel ? null : S.sel.k === 'o' ? obj(S.sel.id, c) : frm(S.sel.id, c)) || null;
   const isObj = () => !!S.sel && S.sel.k === 'o';
   const dirty = () => JSON.stringify(S.cell) !== S.base;
-  function select(k, id) { if (k === 'o') S.lastObj = id; S.sel = k ? { k, id } : null; S.lastKey = null; paint(); }
+  function select(k, id) { endOp(true); if (k === 'o') S.lastObj = id; S.sel = k ? { k, id } : null; S.lastKey = null; paint(); }
 
   // one undo step; fn changes a copy and may return an error text. Steps with the same key are joined.
   function change(fn, key) {
@@ -60,6 +63,7 @@
   function say(e) { if (e) App.toast(e, 'warn', 6000); return !e; }
   function step(from, to) {
     if (!eng() || !from.length) return;
+    endOp(true);
     const s = from.pop();
     to.push({ c: JSON.stringify(S.cell), sel: S.sel });
     S.cell = JSON.parse(s.c); S.sel = s.sel; S.lastKey = null;
@@ -171,13 +175,6 @@
   function add(type) {
     let sel = null;
     const e = change(c => {
-      if (type === 'frame') {
-        const f = frameNew(c); if (!f) return NO_FRAME;
-        const o = isObj() && obj(S.sel.id, c);
-        if (o) placeFrame(f, o, 0, 0, 'top'); else { f.p = [snap(S.rb.reach * 600, 10), 0, 0]; f.r = [0, 0, 0]; }
-        sel = { k: 'f', id: f.n };
-        return null;
-      }
       const o = Cell.newObject(type === 'part' ? 'box' : type, c);
       if (type === 'part') Object.assign(o, { part: true, mass: 0.2, size: [50, 50, 50], name: freeName('Part', c), color: '#D98E04' });
       c.objects.push(o);
@@ -186,12 +183,6 @@
       return null;
     });
     if (say(e) && sel) select(sel.k, sel.id);
-  }
-  // point of the object box: i, j = 0 (−), 1 (middle), 2 (+) along its own X and Y
-  function placeFrame(f, o, i, j, level) {
-    const b = Cell.bounds(o), at = (k, n) => b.mn[k] + (b.mx[k] - b.mn[k]) * n / 2;
-    const T = Cell.pose(o), F = Cell.fromT({ R: T.R, t: App.Tf.apply(T, [at(0, i), at(1, j), level === 'bottom' ? b.mn[2] : b.mx[2]]) });
-    f.p = F.p; f.r = F.r;
   }
   function remove() {
     if (!S.sel) return;
@@ -269,7 +260,8 @@
   // ---------- 3D view ----------
   function showWorld() {
     if (!viewer || !S.rb) return;
-    viewer.setWorld(App.Cells.view(S.cell, S.tool));
+    const g = S.op && S.op.kind === 'extrude' ? S.ghost : null; // the object that is being made
+    viewer.setWorld(App.Cells.view(g ? Object.assign({}, S.cell, { objects: S.cell.objects.concat(g) }) : S.cell, S.tool));
     viewer.setItem(isObj() ? S.sel.id : null);
   }
   function setRobot(def, lengths) {
@@ -286,64 +278,371 @@
     const w = V.sub(O, r.o), b = V.dot(a, r.d), den = 1 - b * b;
     return den < 1e-3 ? null : (b * V.dot(r.d, w) - V.dot(a, w)) / den;
   }
-  // drag: kind 'x' | 'y' | 'z' | 'rz' | 'move'
+  const unit = i => [0, 1, 2].map(k => (k === i ? 1 : 0));
+  // directions of the arrows and rings: own axes of the selected item, or the axes of the robot base
+  const axesOf = o => { const R = S.axes === 'own' ? Cell.toT(o.p, o.r).R : App.M.I(); return [0, 1, 2].map(i => [R[i], R[3 + i], R[6 + i]]); };
+  // the pose of o turned by deg about the direction a; an object turns about its middle, a frame about its origin
+  function turned(o, a, deg) {
+    const T = Cell.toT(o.p, o.r), O = centre(o), Q = App.M.axisAngle(a, deg * D), F = Cell.fromT({ R: App.M.mul(Q, T.R), t: V.add(O, App.M.mv(Q, V.sub(T.t, O))) });
+    return { p: F.p.map((x, i) => (Math.abs(x - o.p[i]) < 0.002 ? o.p[i] : x)), r: F.r };
+  }
+  const live = (text, x, y) => { S.live = text ? { text, x, y } : null; viewer.dirty = true; };
+
+  // drag: kind 'x' | 'y' | 'z' (arrows), 'rx' | 'ry' | 'rz' (rings), 'move'
   function dragger(kind, x, y) {
-    const o0 = clone(cur()), O = centre(o0), key = 'drag' + (++S.dragNo), r0 = viewer.ray(x, y), ax = { x: 0, y: 1, z: 2 }[kind];
-    const lim = 20 * viewer.size, set = f => change(c => { const o = cur(c); if (o) f(o); }, key);
-    const h0 = kind === 'rz' ? onPlane(r0, O[2]) : ax != null ? onAxis(r0, O, [0, 1, 2].map(i => (i === ax ? 1 : 0))) : onPlane(r0, O[2]);
+    const o0 = clone(cur()), O = centre(o0), key = 'drag' + (++S.dragNo), r0 = viewer.ray(x, y), ring = kind[0] === 'r', i = 'xyz'.indexOf(kind[kind.length - 1]), a = kind === 'move' ? null : axesOf(o0)[i];
+    const lim = 20 * viewer.size, set = f => change(c => { const o = cur(c); if (o) f(o); }, key), k = viewer.camera(viewer.W, viewer.H);
     // seen from the side the floor plane is a line: move sideways only
-    const flat = kind === 'move' && Math.abs(r0.d[2]) < 0.12, right = viewer.camera(viewer.W, viewer.H).right, s0 = flat ? onAxis(r0, O, right) : 0;
+    const flat = kind === 'move' && Math.abs(r0.d[2]) < 0.12, right = k.right, s0 = flat ? onAxis(r0, O, right) : 0;
+    let h0 = null, angle = null;
+    if (ring) {
+      if (Math.abs(V.dot(a, r0.d)) > 0.2) {
+        const u = V.nrm(Math.abs(a[2]) < 0.9 ? V.cross(a, [0, 0, 1]) : V.cross(a, [1, 0, 0])), v = V.cross(a, u), f = { o: O, n: a };
+        angle = r => { const p = App.Pick.onPlane(f, r); if (!p) return null; const d = V.sub(p, O); return Math.atan2(V.dot(d, v), V.dot(d, u)) / D; };
+      } else { const t = V.nrm(V.cross(k.fwd, a)), R = RING * viewer.pxAt(k, O); angle = r => { const s = onAxis(r, O, t); return s == null ? null : s / R / D; }; } // ring seen from the side
+      h0 = angle(r0);
+    } else h0 = a ? onAxis(r0, O, a) : onPlane(r0, O[2]);
+    const base = a && !ring && Math.max(...a.map(Math.abs)) > 1 - 1e-9 ? a.findIndex(q => Math.abs(q) > 0.5) : -1;
     return {
       move(px, py, e) {
         const r = viewer.ray(px, py), st = e && e.shiftKey ? 1 : S.snap;
-        if (ax != null) {
-          const a = [0, 1, 2].map(i => (i === ax ? 1 : 0)), s = onAxis(r, O, a);
-          if (s != null && h0 != null && Math.abs(s) < lim) set(o => { o.p[ax] = snap(o0.p[ax] + (s - h0) * 1000, st); });
-        } else if (kind === 'rz') {
-          const h = onPlane(r, O[2]); if (!h || !h0) return;
-          const d = (Math.atan2(h[1] - O[1], h[0] - O[0]) - Math.atan2(h0[1] - O[1], h0[0] - O[0])) / D;
-          set(o => { o.r[2] = normDeg(snap(o0.r[2] + d, e && e.shiftKey ? 1 : ANGLE[S.snap])); });
+        if (ring) {
+          const h = angle(r); if (h == null || h0 == null) return;
+          const g = normDeg(snap(normDeg(h - h0), e && e.shiftKey ? 1 : TURN)), t = turned(o0, a, g);
+          set(o => { o.p = g ? t.p : o0.p.slice(); o.r = g ? t.r : o0.r.slice(); }); live(`${show(g)}°`, px, py);
+        } else if (a) {
+          const s = onAxis(r, O, a); if (s == null || h0 == null || Math.abs(s) > lim) return;
+          let d = snap((s - h0) * 1000, st);
+          if (base >= 0) d = (snap(o0.p[base] + a[base] * (s - h0) * 1000, st) - o0.p[base]) * a[base]; // along the base the position itself lies on the grid
+          set(o => { o.p = o0.p.map((q, j) => r3(q + a[j] * d)); }); live(`${show(d)} mm`, px, py);
         } else {
           let d = null;
           if (flat) { const s = onAxis(r, O, right); d = s == null || s0 == null ? null : V.mul(right, s - s0); }
           else { const h = onPlane(r, O[2]); d = h && h0 ? V.sub(h, h0) : null; }
-          if (d && V.len(d) < lim) set(o => { for (let i = 0; i < 2; i++) o.p[i] = snap(o0.p[i] + d[i] * 1000, st); });
+          if (d && V.len(d) < lim) set(o => { for (let j = 0; j < 2; j++) o.p[j] = snap(o0.p[j] + d[j] * 1000, st); });
         }
       },
-      up() { S.lastKey = null; },
+      up() { S.lastKey = null; live(null); },
     };
+  }
+
+  // ---------- tools: sketch and extrude, user frame on the model ----------
+  // S.op: { kind: 'sketch', shape, face, a, b, pts, hov } | { kind: 'extrude', shape, face, a, b | pts, h, err } | { kind: 'frame', n, hov, at, deg }
+  const view3 = () => viewer.camera(viewer.W, viewer.H), Pick = App.Pick, round1 = x => Math.round(x * 10) / 10;
+  function startOp(op) {
+    if (!viewer) { App.toast('This tool needs the 3D view.', 'warn'); return; }
+    if (!eng() || (S.mode === 'sim' && !S.loaded)) return;
+    endOp(true);
+    if (op.kind !== 'frame' || !op.n) S.sel = null;
+    viewer.pick && viewer.nav.querySelector('[data-tool=select]').click();
+    S.op = op; S.lastKey = null; opKey = '';
+    paint();
+  }
+  function endOp(quiet) { if (!S.op) return; S.op = null; S.live = null; opKey = ''; showWorld(); if (!quiet) paint(); }
+  const sketch = shape => { ls.set('cell.shape', shape); startOp({ kind: 'sketch', shape, face: null, a: null, b: null, pts: [], hov: null }); };
+  function pickFrame(n) {
+    if (!n && !Cell.newFrame(S.cell)) { say(NO_FRAME); return; }
+    startOp({ kind: 'frame', n: n || null, hov: null, at: null, deg: 0 });
+  }
+
+  // corner points of the drawn shape in the face [mm]
+  function outlineOf(op) {
+    if (op.shape === 'lines') return op.pts;
+    if (!op.a || !op.b) return [];
+    const [a, b] = [op.a, op.b];
+    if (op.shape === 'rect') return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+    const r = diaOf(op) / 2; return Array.from({ length: 48 }, (_, i) => [a[0] + r * Math.cos(i * Math.PI / 24), a[1] + r * Math.sin(i * Math.PI / 24)]);
+  }
+  const diaOf = op => (op.dia != null ? op.dia : Math.max(0, snap(2 * Math.hypot(op.b[0] - op.a[0], op.b[1] - op.a[1]))));
+  // the object that the sketch and the height give
+  function solidOf(op, c = S.cell) {
+    const f = op.face, o = Cell.newObject({ rect: 'box', circle: 'cylinder', lines: 'extrusion' }[op.shape], c), h = Math.abs(op.h);
+    let q, w, d;
+    if (op.shape === 'circle') { q = op.a; w = d = diaOf(op); }
+    else {
+      const P = outlineOf(op), mn = [0, 1].map(i => Math.min(...P.map(p => p[i]))), mx = [0, 1].map(i => Math.max(...P.map(p => p[i])));
+      q = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2]; w = mx[0] - mn[0]; d = mx[1] - mn[1];
+      if (op.shape === 'lines') o.pts = App.Geom.tidy(P.map(p => [r3(p[0] - q[0]), r3(p[1] - q[1])]));
+    }
+    o.size = [r3(w), r3(d), r3(h)];
+    const T = Cell.fromT({ R: [f.u[0], f.v[0], f.n[0], f.u[1], f.v[1], f.n[1], f.u[2], f.v[2], f.n[2]], t: V.add(Pick.toP(f, q), V.mul(f.n, Math.min(op.h, 0) / 1000)) });
+    o.p = T.p; o.r = T.r;
+    return o;
+  }
+  function preview() { // shows the new object before it exists
+    const op = S.op; if (!op || op.kind !== 'extrude') return;
+    const o = solidOf(op); op.err = Cell.validate({ name: 'x', objects: [o], frames: [] });
+    if (op.err) op.err = op.err.replace(/^Object ".*?": t/, 'T');
+    S.ghost = op.err ? null : Object.assign(o, { id: 'new-sketch', color: '#4FA3B1' });
+    showWorld(); paintOp();
+  }
+  function toExtrude() {
+    const op = S.op, P = outlineOf(op);
+    const small = op.shape === 'circle' ? diaOf(op) < 5 : op.shape === 'rect' && (Math.abs(op.a[0] - op.b[0]) < 5 || Math.abs(op.a[1] - op.b[1]) < 5);
+    if (small) { Object.assign(op, { a: null, b: null, face: null }); App.toast('The shape is smaller than 5 mm. Draw it again.', 'warn', 4000); paint(); return; }
+    if (op.shape === 'lines') {
+      const Q = App.Geom.tidy(P);
+      if (Q.length < 3) { App.toast('Draw at least three points that are not on one line.', 'warn', 4000); return; }
+      if (App.Geom.crosses(Q)) { App.toast('The lines cross. Remove points with Backspace and draw them again.', 'warn', 6000); return; }
+      op.pts = Q;
+    }
+    if (op.shape === 'circle') op.dia = diaOf(op);
+    S.op = { kind: 'extrude', shape: op.shape, face: op.face, a: op.a, b: op.b, dia: op.dia, pts: op.pts, h: 100 }; opKey = '';
+    preview(); paint();
+    const i = $('#wsOp [data-o=h]'); if (i) { i.focus(); i.select(); }
+  }
+  function extrudeOk() {
+    const op = S.op; let id = null;
+    const e = op.err || change(c => { const o = solidOf(op, c); id = o.id; c.objects.push(o); });
+    if (e) { op.err = e; paintOp(); return; }
+    S.giz = 'move'; endOp(true); select('o', id);
+  }
+  // dimensions in the panel; the first corner of a rectangle stays where it was drawn
+  const DIM = {
+    w: { get: op => Math.abs(op.b[0] - op.a[0]), set: (op, v) => { op.b = [op.a[0] + (op.b[0] < op.a[0] ? -v : v), op.b[1]]; } },
+    d: { get: op => Math.abs(op.b[1] - op.a[1]), set: (op, v) => { op.b = [op.b[0], op.a[1] + (op.b[1] < op.a[1] ? -v : v)]; } },
+    dia: { get: op => op.dia, set: (op, v) => { op.dia = v; } },
+    h: { get: op => op.h, set: (op, v) => { op.h = v; } },
+  };
+  // pointer on the plane of the sketch, with snapping
+  function sketchAt(x, y) {
+    const op = S.op, k = view3(), ray = viewer.ray(x, y); let f = op.face, p;
+    if (f) p = Pick.onPlane(f, ray); else { const h = Pick.hit(S.cell, ray); if (!h) return null; if (h.face.side) return { curved: true }; f = h.face; p = h.p; }
+    if (!p || V.len(V.sub(p, f.o)) > 15) return null;
+    return Object.assign(Pick.snapOn(f, p, k, x, y, S.snap, 10), {});
+  }
+  const near = (q, x, y) => { const s = view3().project(Pick.toP(S.op.face, q)); return !!s && Math.hypot(s[0] - x, s[1] - y) < 11; };
+  function sketchDown(x, y) {
+    const op = S.op, h = sketchAt(x, y);
+    if (!h || h.curved) { if (h) App.toast('This surface is curved. Choose a flat face or the floor.', 'warn', 4000); return op.face || h ? { move() {}, up() {} } : { orbit: true, move() {}, up() {} }; }
+    if (!op.face) op.face = h.face;
+    const q = Pick.toQ(op.face, h.p).map(round1);
+    if (op.shape === 'lines') {
+      const n = op.pts.length, last = n && op.pts[n - 1];
+      if (n >= 3 && (near(op.pts[0], x, y) || near(last, x, y))) return { move() {}, up() { toExtrude(); } };
+      if (!last || Math.hypot(last[0] - q[0], last[1] - q[1]) > 0.5) { if (n >= Cell.MAX_POINTS) say(`An outline can have at most ${Cell.MAX_POINTS} points.`); else op.pts.push(q); }
+      op.b = q; paint();
+      return { move() {}, up() {} };
+    }
+    const second = !!op.a; if (!second) op.a = q;
+    op.b = q;
+    const follow = (px, py) => { const s = sketchAt(px, py); if (s && !s.curved) { op.hov = s; op.b = Pick.toQ(op.face, s.p).map(round1); } };
+    paint();
+    return { move: follow, up(moved, off) { if (off) { op.a = op.b = op.face = null; paint(); } else if (moved || second) toExtrude(); } };
+  }
+  // height arrow
+  function heightDrag(x, y) {
+    const op = S.op, f = op.face, O = V.add(Pick.toP(f, midOf(op)), V.mul(f.n, op.h / 1000)), h0 = op.h, s0 = onAxis(viewer.ray(x, y), O, f.n);
+    return { move(px, py, e) { const s = onAxis(viewer.ray(px, py), O, f.n); if (s == null || s0 == null) return; const st = e.shiftKey ? 1 : S.snap, h = snap(h0 + (s - s0) * 1000, st); op.h = clamp(Math.abs(h) < 5 ? (h < 0 ? -5 : 5) : h, -3000, 3000); preview(); }, up() {} };
+  }
+  const midOf = op => { if (op.shape === 'circle') return op.a; const P = outlineOf(op); return [0, 1].map(i => (Math.min(...P.map(p => p[i])) + Math.max(...P.map(p => p[i]))) / 2); };
+
+  // user frame: press on a point of the model, keep the button down and turn X in steps of 15°
+  const frameTf = (at, deg) => { const f = at.face, c = Math.cos(deg * D), s = Math.sin(deg * D), X = V.add(V.mul(f.u, c), V.mul(f.v, s)), Y = V.cross(f.n, X); return { R: [X[0], Y[0], f.n[0], X[1], Y[1], f.n[1], X[2], Y[2], f.n[2]], t: at.p }; };
+  // the steps count from the edge of the model at this point
+  const stepDeg = (deg, a, st) => normDeg(Math.round((deg - a) / st) * st + a);
+  function frameDown(x, y) {
+    const op = S.op, at = Pick.frameAt(S.cell, viewer, view3(), x, y, S.snap); if (!at) return { orbit: true, move() {}, up() {} };
+    const key = 'drag' + (++S.dragNo), before = { c: S.cell, u: S.undo.length }; let n = op.n;
+    const put = () => change(c => {
+      let f = n && frm(n, c); if (!f) { f = frameNew(c); if (!f) return NO_FRAME; n = f.n; }
+      const F = Cell.fromT(frameTf(at, op.deg)); f.p = F.p; f.r = F.r;
+    }, key);
+    op.at = at; op.deg = stepDeg(0, at.a, TURN);
+    const e = put(); if (e) { endOp(); say(e); return { move() {}, up() {} }; }
+    S.sel = { k: 'f', id: n }; paint();
+    return {
+      move(px, py, ev) {
+        const s = view3().project(at.p), h = Pick.onPlane({ o: at.p, n: at.face.n }, viewer.ray(px, py)); if (!h || !s || Math.hypot(px - s[0], py - s[1]) < 10) return;
+        const d = V.sub(h, at.p); op.deg = stepDeg(Math.atan2(V.dot(d, at.face.v), V.dot(d, at.face.u)) / D, at.a, ev && ev.shiftKey ? 1 : TURN);
+        put(); live(`${show(round1(op.deg))}°`, px, py);
+      },
+      up(moved, off) {
+        S.lastKey = null; S.giz = 'rotate';
+        if (off) { S.cell = before.c; S.undo.length = before.u; if (!cur()) S.sel = null; endOp(true); changed(); return; }
+        endOp();
+      },
+    };
+  }
+
+  // ---------- drawing over the 3D view ----------
+  const RING = 84, TURN = 15, q2 = p => p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+  function pathOf(k, P, close) { let d = ''; for (const p of P) { const s = k.project(p); if (!s) return ''; d += (d ? 'L' : 'M') + q2(s); } return d + (close && d ? 'Z' : ''); }
+  const label = (x, y, t) => { const w = t.length * 7.4 + 12; return `<g pointer-events="none"><rect x="${(x - w / 2).toFixed(1)}" y="${(y - 11).toFixed(1)}" width="${w}" height="21" rx="2" fill="#1D2733"/><text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="12.5" font-family="Consolas,monospace" fill="#fff">${esc(t)}</text></g>`; };
+  function arrow(k, O, dir, col, name, h, l0, l1) { // l0, l1: start and length in pixels
+    const u = viewer.pxAt(k, O), a = k.project(V.add(O, V.mul(dir, l0 * u))), b = k.project(V.add(O, V.mul(dir, l1 * u))); if (!a || !b) return '';
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l < 12) return ''; // points at the viewer
+    const n = [dx / l, dy / l], tip = [b[0] + n[0] * 12, b[1] + n[1] * 12];
+    return `<g data-h="${h}"><title>${name.length > 1 ? name : 'Move along ' + name}</title><path class="hit" d="M${q2(a)}L${q2(tip)}"/><path class="ln" d="M${q2(a)}L${q2(b)}" stroke="${col}" stroke-width="3" pointer-events="none"/>
+      <path d="M${q2(tip)}L${q2([b[0] - n[1] * 6, b[1] + n[0] * 6])}L${q2([b[0] + n[1] * 6, b[1] - n[0] * 6])}Z" fill="${col}" pointer-events="none"/>
+      ${name.length > 1 ? '' : `<text x="${tip[0] + n[0] * 9}" y="${tip[1] + n[1] * 9 + 4}" text-anchor="middle" font-size="12" font-weight="700" font-family="Consolas,monospace" fill="${col}" stroke="#fff" stroke-width="3" paint-order="stroke" pointer-events="none">${name}</text>`}</g>`;
+  }
+  const circleP = (O, u, v, r, n = 60) => Array.from({ length: n + 1 }, (_, i) => { const a = i / n * 2 * Math.PI; return V.add(O, V.add(V.mul(u, r * Math.cos(a)), V.mul(v, r * Math.sin(a)))); });
+  function faceSvg(k, f) {
+    if (!f || f.floor || f.curved) return '';
+    const d = pathOf(k, f.pts || circleP(f.o, f.u, f.v, f.r), true);
+    return d ? `<path d="${d}" fill="#00788A" fill-opacity=".16" stroke="#00788A" stroke-width="1.6" pointer-events="none"/>` : '';
+  }
+  function markSvg(k, at) { // the snap point under the pointer
+    const s = k.project(at.p); if (!s) return '';
+    const free = at.kind === 'Face' || at.kind === 'Floor' || at.kind === 'Round side';
+    return `<g pointer-events="none"><circle cx="${s[0]}" cy="${s[1]}" r="${free ? 3.5 : 6}" fill="${free ? '#00788A' : '#fff'}" stroke="#00788A" stroke-width="2.4"/></g>` + (free ? '' : label(s[0], s[1] - 26, at.kind));
+  }
+  function opSvg(k) {
+    const op = S.op; let s = '';
+    if (op.kind === 'frame') {
+      const at = op.at || op.hov; if (!at) return '';
+      s = faceSvg(k, at.face);
+      if (op.at) { // dial in steps of 15°
+        const f = at.face, r = 70 * viewer.pxAt(k, at.p), P = a => V.add(at.p, V.add(V.mul(f.u, Math.cos(a * D)), V.mul(f.v, Math.sin(a * D)))), on = (a, q) => V.add(at.p, V.mul(V.sub(P(a), at.p), q * r));
+        let d = pathOf(k, circleP(at.p, f.u, f.v, r)); for (let i = 0; i < 24; i++) d += pathOf(k, [on(at.a + i * TURN, i % 6 ? 0.92 : 0.8), on(at.a + i * TURN, 1)]);
+        s += `<path d="${d}" fill="none" stroke="#1D2733" stroke-width="1.2" pointer-events="none"/>` + (S.live ? '' : markSvg(k, at));
+        return s;
+      }
+      const T = frameTf(at, stepDeg(0, at.a, TURN)), nm = op.n || Cell.newFrame(S.cell);
+      return s + `<g pointer-events="none">${viewer.frameSvg(k, T, 'UF' + nm, 44, [])}</g>` + markSvg(k, at);
+    }
+    const f = op.face || (op.hov && op.hov.face); if (!f) return '';
+    s = faceSvg(k, f);
+    const Q = outlineOf(op), P = Q.map(q => Pick.toP(f, q)), sk = op.kind === 'sketch', col = '#00606E';
+    if (sk && op.shape === 'lines' && op.hov && Q.length) P.push(op.hov.p);
+    if (P.length) s += `<path d="${pathOf(k, P, op.shape !== 'lines' || !sk)}" fill="${op.shape !== 'lines' || !sk ? '#00788A' : 'none'}" fill-opacity=".2" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" pointer-events="none"/>`;
+    if (sk && op.shape === 'lines') Q.forEach((q, i) => { const p = k.project(Pick.toP(f, q)); if (p) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${i ? 3 : 6}" fill="${i ? col : '#fff'}" stroke="${col}" stroke-width="2" pointer-events="none"/>`; });
+    if (sk && op.hov) s += markSvg(k, op.hov);
+    if (sk && op.hov) { // measures at the pointer
+      const p = k.project(op.hov.p), n = Q.length, L = op.shape === 'lines' ? n && op.pts[n - 1] : null, h = Pick.toQ(f, op.hov.p);
+      const t = op.shape === 'rect' && op.a ? `${show(round1(Math.abs(op.a[0] - op.b[0])))} × ${show(round1(Math.abs(op.a[1] - op.b[1])))}` : op.shape === 'circle' && op.a ? `Ø ${show(round1(diaOf(op)))}` : L ? show(round1(Math.hypot(h[0] - L[0], h[1] - L[1]))) : '';
+      if (p && t && t !== '0') s += label(p[0], p[1] + 28, t);
+    }
+    if (!sk) { const O = V.add(Pick.toP(f, midOf(op)), V.mul(f.n, op.h / 1000)); s += arrow(k, O, V.mul(f.n, op.h < 0 ? -1 : 1), '#1565C0', 'Drag: height', 'height', 6, 62); const p = k.project(O); if (p) s += label(p[0] + 62, p[1], `${show(op.h)} mm`); }
+    return s;
   }
   const tools3d = {
     down(e, x, y) {
-      const h = e.target.closest && e.target.closest('[data-h]'), f = e.target.closest && e.target.closest('[data-f]');
+      const h = e.target.closest && e.target.closest('[data-h]'), f = e.target.closest && e.target.closest('[data-f]'), op = S.op;
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // takes over a value that is being typed
+      if (op) {
+        if (op.kind === 'frame') return frameDown(x, y);
+        if (op.kind === 'sketch') return sketchDown(x, y);
+        return h ? heightDrag(x, y) : { orbit: true, move() {}, up() {} };
+      }
       if (h && cur()) return dragger(h.dataset.h, x, y);
       const hit = f ? null : viewer.pickItem(x, y), none = { move() {}, up() {} };
       if (f) select('f', +f.dataset.f); else if (hit && hit.kind === 'item') { if (!isObj() || S.sel.id !== hit.id) select('o', hit.id); }
       else return { orbit: true, move() {}, up(moved) { if (!moved) select(null); } };
       return eng() ? dragger('move', x, y) : none;
     },
+    hover(x, y) { // returns the pointer shape while a tool needs the pointer
+      const op = S.op; if (!op || op.kind === 'extrude') return '';
+      if (x == null) { op.hov = null; viewer.dirty = true; return ''; }
+      op.hov = op.kind === 'frame' ? Pick.frameAt(S.cell, viewer, view3(), x, y, S.snap) : sketchAt(x, y);
+      if (op.hov && op.hov.curved) op.hov = null;
+      if (op.kind === 'sketch' && op.a && op.hov) op.b = Pick.toQ(op.face, op.hov.p).map(round1);
+      viewer.dirty = true;
+      return op.hov ? 'crosshair' : 'default';
+    },
     overlay(k) {
-      let s = '';
+      let s = S.op ? opSvg(k) : '';
+      const tip = S.live ? label(S.live.x + 34, S.live.y - 22, S.live.text) : '';
+      if (S.op) return s + tip;
       if (viewer.disp.frames) S.cell.frames.forEach(f => { const p = k.project(Cell.toT(f.p, f.r).t); if (p) s += `<circle data-f="${f.n}" cx="${p[0]}" cy="${p[1]}" r="9" fill="transparent" style="cursor:pointer"><title>${esc(`UF${f.n} ${f.name}`)}</title></circle>`; });
       const o = cur(); if (!o || !eng()) return s;
-      const O = centre(o), c = k.project(O); if (!c) return s;
-      const u = viewer.pxAt(k, O), q = p => p[0].toFixed(1) + ' ' + p[1].toFixed(1);
-      let d = '';
-      for (let i = 0; i <= 60; i++) { const a = i / 60 * 2 * Math.PI, p = k.project(V.add(O, [96 * u * Math.cos(a), 96 * u * Math.sin(a), 0])); if (!p) { d = ''; break; } d += (i ? 'L' : 'M') + q(p); }
-      if (d) s += `<g data-h="rz"><title>Turn about Z</title><path class="hit" d="${d}"/><path class="ln" d="${d}" fill="none" stroke="#1565C0" stroke-width="2" stroke-dasharray="7 4" pointer-events="none"/></g>`;
-      [0, 1, 2].forEach(i => {
-        const e = [0, 0, 0]; e[i] = 1;
-        const a = k.project(V.add(O, V.mul(e, 12 * u))), b = k.project(V.add(O, V.mul(e, 72 * u))); if (!a || !b) return;
-        const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); if (l < 12) return; // points at the viewer
-        const n = [dx / l, dy / l], tip = [b[0] + n[0] * 12, b[1] + n[1] * 12];
-        s += `<g data-h="${'xyz'[i]}"><title>Move along ${AXN[i]}</title><path class="hit" d="M${q(a)}L${q(tip)}"/><path class="ln" d="M${q(a)}L${q(b)}" stroke="${AXC[i]}" stroke-width="3" pointer-events="none"/>
-          <path d="M${q(tip)}L${q([b[0] - n[1] * 6, b[1] + n[0] * 6])}L${q([b[0] + n[1] * 6, b[1] - n[0] * 6])}Z" fill="${AXC[i]}" pointer-events="none"/>
-          <text x="${tip[0] + n[0] * 9}" y="${tip[1] + n[1] * 9 + 4}" text-anchor="middle" font-size="12" font-weight="700" font-family="Consolas,monospace" fill="${AXC[i]}" stroke="#fff" stroke-width="3" paint-order="stroke" pointer-events="none">${AXN[i]}</text></g>`;
+      const O = centre(o); if (!k.project(O)) return s;
+      const A = axesOf(o), r = RING * viewer.pxAt(k, O);
+      if (S.giz === 'rotate') A.forEach((a, i) => {
+        const d = pathOf(k, circleP(O, A[(i + 1) % 3], A[(i + 2) % 3], r)); if (!d) return;
+        const t = k.project(V.add(O, V.mul(V.add(A[(i + 1) % 3], A[(i + 2) % 3]), r * Math.SQRT1_2)));
+        s += `<g data-h="r${'xyz'[i]}"><title>Turn about ${AXN[i]}</title><path class="hit" d="${d}"/><path class="ln" d="${d}" fill="none" stroke="${AXC[i]}" stroke-width="2.6" pointer-events="none"/><text x="${t[0]}" y="${t[1] + 4}" text-anchor="middle" font-size="12" font-weight="700" font-family="Consolas,monospace" fill="${AXC[i]}" stroke="#fff" stroke-width="4" paint-order="stroke" pointer-events="none">R${AXN[i]}</text></g>`;
       });
-      return s;
+      else A.forEach((a, i) => { s += arrow(k, O, a, AXC[i], AXN[i], 'xyz'[i], 12, 72); });
+      return s + tip;
     },
   };
+
+  // ---------- panel of the tools (left side) ----------
+  let opKey = '';
+  const SHAPE = { rect: 'Rectangle', circle: 'Circle', lines: 'Lines' };
+  // typed moves and turns of the selected item, counted from the pose where it was selected; turns are applied in the order they were typed
+  function byState() {
+    const o = cur(), id = S.sel.k + S.sel.id + S.giz + S.axes, pose = JSON.stringify([o.p, o.r]);
+    if (!S.by || S.by.id !== id || (S.by.out !== pose && !S.by.busy)) S.by = { id, o: clone(o), v: [0, 0, 0], ops: [], out: pose, key: 'dragby' + (++S.dragNo) };
+    return S.by;
+  }
+  function setBy(i, v) {
+    const b = byState(), old = clone(b), A = axesOf(b.o); b.v[i] = v;
+    let o = clone(b.o);
+    if (S.giz === 'rotate') {
+      const x = b.ops.find(q => q.i === i); if (x) x.a = v; else b.ops.push({ i, a: v });
+      b.ops.forEach(q => { Object.assign(o, turned(o, axesOf(o)[q.i], q.a)); });
+    } else o.p = o.p.map((p, j) => r3(p + A.reduce((s, a, n) => s + a[j] * b.v[n], 0)));
+    if (!b.v.some(x => x)) { o.p = b.o.p; o.r = b.o.r; }
+    b.busy = true;
+    const e = change(c => { const t = cur(c); t.p = o.p.slice(); t.r = o.r.map(normDeg); }, b.key);
+    b.busy = false;
+    if (e) { S.by = old; return e; }
+    b.out = JSON.stringify([cur().p, cur().r]); paintOp();
+    return null;
+  }
+  function paintOp() {
+    const box = $('#wsOp'), op = S.op, o = cur(), key = op ? op.kind + (op.shape || '') + !!op.face : o ? S.sel.k + S.sel.id + S.giz + S.axes : '-', ready = eng() && (S.mode !== 'sim' || S.loaded);
+    $$('[data-tool2]').forEach(b => {
+      const t = b.dataset.tool2, on = op ? (t === 'sketch' ? op.kind !== 'frame' : t === 'frame' && op.kind === 'frame') : !!o && t === S.giz;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.disabled = !ready || ((t === 'move' || t === 'rotate') && !o);
+      b.title = !ready ? LOCK : b.disabled ? 'Select an object or a user frame first' : { sketch: 'Draw a shape on the floor or on a flat face and give it a height (S)', frame: 'Click a face, corner or circle; keep the button down to turn the frame (F)', move: 'Move with arrows or typed values (M)', rotate: 'Turn with rings or typed angles (R)' }[t];
+    });
+    const f = (id, l, u, cls = '') => `<label>${l}<span class="in ${cls}"><input type="text" inputmode="decimal" autocomplete="off" data-o="${id}" aria-label="${l} [${u}]"><span class="u">${u}</span></span></label>`;
+    const ok = (t, no) => `<div class="ws-ok"><button type="button" class="pri" data-ok>${t}</button><button type="button" data-no>${no || 'Cancel'}</button></div>`;
+    if (key !== opKey) {
+      opKey = key; let h = '';
+      if (op && op.kind === 'sketch') h = `<div class="seg" role="group" aria-label="Shape">${Object.keys(SHAPE).map(k => `<button type="button" data-shape="${k}" class="${k === op.shape ? 'on' : ''}" aria-pressed="${k === op.shape}">${SHAPE[k]}</button>`).join('')}</div>
+        <p>${{ rect: 'Press on the floor or a flat face and drag to the opposite corner.', circle: 'Press at the centre and drag outwards.', lines: 'Click point after point. Click the first point again to close the shape. Backspace removes the last point.' }[op.shape]}</p>${op.shape === 'lines' ? ok('Close shape') : '<div class="ws-ok"><button type="button" data-no>Cancel</button></div>'}`;
+      else if (op && op.kind === 'extrude') h = `<div class="ws-xyz">${{ rect: f('w', 'Length', 'mm') + f('d', 'Width', 'mm'), circle: f('dia', 'Diameter', 'mm'), lines: '' }[op.shape]}${f('h', 'Height', 'mm')}</div><div class="ws-err" id="wsOpErr" role="alert"></div><p>Type the height or drag the blue arrow. A negative height goes the other way.</p>${ok('Create')}`;
+      else if (op) h = `<p>Point at the model and press the left button. A circle gives its centre; corners and edge middles snap.</p><p>Keep the button down and move to turn X in steps of ${TURN}°. Shift: 1°.</p><div class="ws-ok"><button type="button" data-no>Cancel</button></div>`;
+      else if (o) h = `<div class="ws-by"><b>${S.giz === 'rotate' ? 'Turn by' : 'Move by'}</b><div class="seg" role="group" aria-label="Axes">${[['own', isObj() ? 'Object axes' : 'Frame axes'], ['base', 'Base axes']].map(([k, l]) => `<button type="button" data-axes="${k}" class="${S.axes === k ? 'on' : ''}" aria-pressed="${S.axes === k}">${l}</button>`).join('')}</div></div>
+        <div class="ws-xyz">${AXN.map((a, i) => f(i, (S.giz === 'rotate' ? 'R' : '') + a, S.giz === 'rotate' ? '°' : 'mm', 'ws-' + 'xyz'[i])).join('')}</div><div class="ws-err" id="wsOpErr" role="alert"></div>`;
+      else h = '<p>Draw a shape or select something in the view.</p>';
+      box.innerHTML = `<fieldset>${h}</fieldset>`;
+    }
+    $('fieldset', box).disabled = !ready;
+    const b = !op && o ? byState() : null;
+    $$('[data-o]', box).forEach(i => { if (!(document.activeElement === i && i.dataset.typed) && !i.closest('.in').classList.contains('bad')) i.value = show(b ? b.v[+i.dataset.o] : DIM[i.dataset.o].get(op)); });
+    if (op && op.kind === 'extrude') { $('#wsOpErr').textContent = op.err || ''; $('[data-ok]', box).disabled = !!op.err; }
+    const hint = $('#wsHint'); if (!hint.dataset.t) hint.dataset.t = hint.textContent;
+    hint.textContent = op ? (op.kind === 'extrude' ? 'Enter: create, Esc: cancel. Drag the view to look around.' : 'Esc: cancel. Turn the view with Shift + middle button or the cube.') : hint.dataset.t;
+  }
+  function setOp(i, v) { // value of a field of the panel
+    const id = i.dataset.o, w = i.closest('.in'); let e = Number.isFinite(v) ? null : 'Enter a number.';
+    delete i.dataset.typed;
+    if (!e && S.op) { if (id === 'h' ? !v : v <= 0) e = id === 'h' ? 'The height can not be 0.' : 'Enter a size above 0.'; else { w.classList.remove('bad'); DIM[id].set(S.op, r3(v)); preview(); return; } }
+    else if (!e) e = setBy(+id, r3(v));
+    w.classList.toggle('bad', !!e); $('#wsOpErr').textContent = e || ''; if (!e) i.value = show(v);
+  }
+  function bindOp() {
+    $('#wsTools').innerHTML = [['sketch', 'Sketch'], ['frame', 'User frame'], ['move', 'Move'], ['rotate', 'Rotate']].map(([k, l]) => `<button type="button" data-tool2="${k}">${ic(k)}<span>${l}</span></button>`).join('');
+    $('#wsTools').addEventListener('click', e => { const b = e.target.closest('[data-tool2]'); if (b && !b.disabled) useTool(b.dataset.tool2); });
+    const box = $('#wsOp');
+    box.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      if (b.dataset.shape) sketch(b.dataset.shape);
+      else if (b.dataset.axes) { S.axes = b.dataset.axes; ls.set('cell.axes', S.axes); S.by = null; paint(); }
+      else if ('ok' in b.dataset) { if (S.op.kind === 'extrude') extrudeOk(); else toExtrude(); }
+      else if ('no' in b.dataset) endOp();
+    });
+    box.addEventListener('input', e => { if (e.target.dataset.o) e.target.dataset.typed = '1'; });
+    box.addEventListener('change', e => { if (e.target.dataset.o) setOp(e.target, parse(e.target.value)); });
+    box.addEventListener('focusin', e => { if (e.target.dataset.o) e.target.select(); });
+    box.addEventListener('keydown', e => {
+      const t = e.target; if (!t.dataset.o) return;
+      if (e.key === 'Enter') { e.preventDefault(); if (t.dataset.typed) setOp(t, parse(t.value)); if (S.op && S.op.kind === 'extrude') { if (!$('.in.bad', box)) extrudeOk(); } else t.select(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (S.op) endOp(); else { t.closest('.in').classList.remove('bad'); delete t.dataset.typed; $('#wsOpErr').textContent = ''; paintOp(); t.blur(); } }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const v = parse(t.value), st = (S.op || S.giz === 'move' ? S.snap : 1) * (e.shiftKey ? 10 : 1); if (Number.isFinite(v)) { setOp(t, v + (e.key === 'ArrowUp' ? st : -st)); t.select(); } }
+    });
+  }
+  function useTool(t) {
+    if (t === 'sketch') { if (S.op && S.op.kind !== 'frame') endOp(); else sketch(SHAPE[ls.get('cell.shape')] ? ls.get('cell.shape') : 'rect'); }
+    else if (t === 'frame') { if (S.op && S.op.kind === 'frame') endOp(); else pickFrame(null); }
+    else if (cur() && eng()) { endOp(true); S.giz = t; S.by = null; paint(); }
+  }
 
   // ---------- toolbar ----------
   const LOCK = 'Log in as engineer to change the workstation';
@@ -358,12 +657,12 @@
   function buildBar() {
     const b = k => `<button type="button" class="${BAR[k].t ? '' : 'ib'}" data-b="${k}" aria-label="${esc(BAR[k].t || BAR[k].tip)}">${BAR[k].i ? ic(BAR[k].i) : ''}${BAR[k].t ? `<span class="${BAR[k].x ? 'tx' : ''}">${BAR[k].t}</span>` : ''}</button>`;
     $('#wsBar').innerHTML = b('start') + '<span class="sep"></span>' + b('undo') + b('redo') + b('copy') + b('del') + '<span class="sep"></span>' + b('drop')
-      + `<span class="sep"></span><span class="lbl">Grid [mm]</span><div class="seg" role="group" aria-label="Snap to grid">${[1, 10, 50].map(n => `<button type="button" data-snap="${n}" title="Snap to a ${n} mm grid, turn in steps of ${ANGLE[n]}°">${n}</button>`).join('')}</div>
+      + `<span class="sep"></span><span class="lbl">Grid [mm]</span><div class="seg" role="group" aria-label="Snap to grid">${[1, 10, 50].map(n => `<button type="button" data-snap="${n}" title="Snap to a ${n} mm grid">${n}</button>`).join('')}</div>
       <span class="sep"></span><span class="lbl tx">View</span><div class="seg" role="group" aria-label="View">${[['iso', '3D'], ['top', 'Top'], ['front', 'Front'], ['right', 'Right']].map(([k, l]) => `<button type="button" data-view="${k}" title="${k === 'iso' ? 'Home view' : l + ' view'}">${l}</button>`).join('')}</div>
       <span class="spacer"></span><button type="button" id="wsSave"></button><button type="button" id="wsApply" hidden>Apply to simulation</button>`;
     $('#wsBar').addEventListener('click', e => {
       const t = e.target.closest('button'); if (!t || t.disabled) return;
-      if (t.dataset.b) BAR[t.dataset.b].act();
+      if (t.dataset.b) { const op = !!S.op; endOp(); if (!op || t.dataset.b === 'start') BAR[t.dataset.b].act(); }
       else if (t.dataset.snap) { S.snap = +t.dataset.snap; ls.set('cell.snap', S.snap); paintBar(); }
       else if (t.dataset.view && viewer) viewer.view(t.dataset.view);
     });
@@ -372,7 +671,7 @@
   }
   function paintBar() {
     const e = eng(), ready = S.mode !== 'sim' || S.loaded;
-    $$('[data-b]').forEach(b => { const x = BAR[b.dataset.b], ok = !x.on || !!x.on(); b.disabled = !e || !ready || !ok; b.title = !e ? LOCK : !ready ? 'The workstation is not loaded yet' : ok ? x.tip : x.no; });
+    $$('[data-b]').forEach(b => { const x = BAR[b.dataset.b], ok = !x.on || !!x.on(); b.disabled = !e || !ready || (!ok && !S.op) || (!!S.op && b.dataset.b !== 'start' && b.dataset.b !== 'undo'); b.title = !e ? LOCK : !ready ? 'The workstation is not loaded yet' : ok ? x.tip : x.no; });
     $$('[data-snap]').forEach(b => { const on = +b.dataset.snap === S.snap; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     const sv = $('#wsSave'), ap = $('#wsApply'), d = dirty(), live = S.simState === 'ok';
     sv.textContent = S.mode === 'own' ? 'Save' : 'Save as own workstation';
@@ -390,9 +689,9 @@
 
   // ---------- left side ----------
   function buildAdd() {
-    const T = Cell.TYPES, items = Object.keys(T).map(k => [k, T[k].label]).concat([['part', 'Movable part'], ['frame', 'User frame']]);
+    const T = Cell.TYPES, items = Object.keys(T).filter(k => !T[k].sketch).map(k => [k, T[k].label]).concat([['part', 'Movable part']]);
     $('#wsAdd').innerHTML = items.map(([k, l]) => `<button type="button" data-add="${k}">${ic(k)}<span>${esc(l)}</span></button>`).join('');
-    $('#wsAdd').addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (b && !b.disabled) add(b.dataset.add); });
+    $('#wsAdd').addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (b && !b.disabled) { endOp(true); add(b.dataset.add); } });
     const list = $('#wsList');
     list.addEventListener('click', e => { const r = e.target.closest('[data-k]'); if (r) select(r.dataset.k, r.dataset.k === 'f' ? +r.dataset.id : r.dataset.id); });
     list.addEventListener('dblclick', e => { if (e.target.closest('[data-k]')) { const n = $('#wsProps [data-f=name]'); if (n) { n.focus(); n.select(); } } });
@@ -411,14 +710,14 @@
     const on = $('.ws-it.on', box); if (on) on.scrollIntoView({ block: 'nearest' });
     $('#wsCount').textContent = `${c.objects.length} / ${Cell.MAX_OBJECTS}`;
     const e = eng(), ready = S.mode !== 'sim' || S.loaded;
-    $$('[data-add]').forEach(b => { b.disabled = !e || !ready; b.title = !e ? LOCK : b.dataset.add === 'part' ? 'Workpiece that the gripper can carry' : b.dataset.add === 'frame' ? 'Coordinate frame for programs and moving' : `Add: ${b.textContent}`; });
+    $$('[data-add]').forEach(b => { b.disabled = !e || !ready; b.title = !e ? LOCK : b.dataset.add === 'part' ? 'Workpiece that the gripper can carry' : `Add: ${b.textContent}`; });
   }
 
   // ---------- properties ----------
   // number fields: get/set on the object; step: arrow keys in the field
   function fields(o) {
     const F = {}, num = (id, get, set, stp) => { F[id] = { get, set, stp }; };
-    [0, 1, 2].forEach(i => { num('p' + i, x => x.p[i], (x, v) => { x.p[i] = v; }, () => S.snap); num('r' + i, x => x.r[i], (x, v) => { x.r[i] = v; }, () => ANGLE[S.snap]); });
+    [0, 1, 2].forEach(i => { num('p' + i, x => x.p[i], (x, v) => { x.p[i] = v; }, () => S.snap); num('r' + i, x => x.r[i], (x, v) => { x.r[i] = v; }, () => 1); });
     if (isObj()) {
       if (o.type === 'cylinder') { num('s0', x => x.size[0], (x, v) => { x.size[0] = x.size[1] = v; }, () => S.snap); num('s2', x => x.size[2], (x, v) => { x.size[2] = v; }, () => S.snap); }
       else [0, 1, 2].forEach(i => num('s' + i, x => x.size[i], (x, v) => { x.size[i] = v; }, () => S.snap));
@@ -437,8 +736,8 @@
     if (!o) {
       h = `<h4>Workstation</h4><div class="ws-err" id="wsErr" role="alert"></div><fieldset id="wsFs"><div class="ws-grp"><div class="ws-row"><label for="wsCName">Name</label><input class="ws-text" id="wsCName" data-f="cname" maxlength="60" autocomplete="off" spellcheck="false"></div></div></fieldset>
         <div class="ws-grp"><div class="ws-row"><label for="wsRobot">Robot</label>${S.mode === 'sim' ? `<span id="wsRobotN"></span>` : '<select id="wsRobot"></select>'}</div><p class="hint">Shown as a reference with its reach. The circle is the largest distance that the tool point reaches.</p></div>
-        <div class="ws-help">Add an object, then drag it. Select it to change its size, position and colour.
-        <table><tbody>${[['Drag object', 'Move on its height'], ['Coloured arrows', 'Move along X, Y or Z'], ['Dashed circle', 'Turn about Z'], ['Drag empty space', 'Turn the view'], ['Middle drag, wheel', 'Pan, zoom'], ['Arrow keys', 'Move one grid step, Shift: ten steps'], ['Page Up / Down', 'Move up or down'], ['Ctrl+C, V, D', 'Copy, paste, duplicate'], ['Ctrl+Z, Y', 'Undo, redo']].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table></div>`;
+        <div class="ws-help">Sketch: draw a shape on the floor or on a face, then give it a height. Or add a ready-made object. Select an object to change its size, position and colour.
+        <table><tbody>${[['Drag object', 'Move on its height'], ['Coloured arrows', 'Move along X, Y or Z'], ['Rotate', 'Rings turn in steps of 15°, Shift: 1°'], ['Drag empty space', 'Turn the view'], ['Middle drag, wheel', 'Pan, zoom'], ['Arrow keys', 'Move one grid step, Shift: ten steps'], ['Page Up / Down', 'Move up or down'], ['Ctrl+C, V, D', 'Copy, paste, duplicate'], ['Ctrl+Z, Y', 'Undo, redo']].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table></div>`;
       return h;
     }
     h = `<h4>${esc(isObj() ? T.label : 'User frame UF' + o.n)}</h4>` + h + `<div class="ws-grp"><div class="ws-row"><label for="wsN">Name</label><input class="ws-text" id="wsN" data-f="name" maxlength="60" autocomplete="off" spellcheck="false"></div></div>`;
@@ -450,10 +749,7 @@
       if (o.type === 'conveyor') h += `<div class="ws-row" title="The belt moves along the X axis of the conveyor; 0 = belt stands still"><label>Belt speed</label><span class="in"><input type="text" inputmode="decimal" autocomplete="off" data-n="speed" aria-label="Belt speed [mm/s]"><span class="u">mm/s</span></span></div>`;
       h += '</div>';
     } else {
-      h += `<div class="ws-grp"><b>Place at an object</b><div class="ws-row"><label for="wsPO">Object</label><select id="wsPO"></select></div>
-        <div class="ws-row"><label for="wsPL">Height</label><select id="wsPL"><option value="top">Top</option><option value="bottom">Bottom</option></select></div>
-        <div class="ws-place"><div class="ws-pts" id="wsPts" role="group" aria-label="Point of the object, seen from above">${[2, 1, 0].map(i => [2, 1, 0].map(j => { const nm = i === 1 && j === 1 ? 'Centre' : i !== 1 && j !== 1 ? `Corner ${'− +'[i]}X ${'− +'[j]}Y` : `Edge middle ${i !== 1 ? '− +'[i] + 'X' : '− +'[j] + 'Y'}`; return `<button type="button" data-pt="${i},${j}" title="${nm}" aria-label="${nm}"></button>`; }).join('')).join('')}</div>
-        <span class="hint">Corner, edge or centre seen from above. X of the object points up in this picture, Y to the left.</span></div></div>`;
+      h += '<div class="ws-grp"><button type="button" class="ws-pick" data-pick>Pick a place on the model</button><p class="hint">Click a face, a corner or a circle. Keep the button down to turn the frame.</p></div>';
     }
     return h + '</fieldset>';
   }
@@ -477,10 +773,6 @@
       $('[data-f=color]', box).value = o.color;
       const pt = $('[data-f=part]', box); if (pt) { pt.checked = !!o.part; $('#wsMassR').hidden = !o.part; }
       const w = S.warn.get(o.id), e = $('#wsWarn'); e.hidden = !w; e.innerHTML = w ? ic('warn') + `<span>${esc(w)}</span>` : '';
-    } else {
-      const s = $('#wsPO'), v = s.value; s.innerHTML = S.cell.objects.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('') || '<option value="">No objects</option>';
-      if (obj(v || S.lastObj)) s.value = v || S.lastObj;
-      $$('#wsPts button').forEach(b => { b.disabled = !S.cell.objects.length; });
     }
   }
   function propErr(t) { const e = $('#wsErr'); if (e) e.textContent = t || ''; }
@@ -522,9 +814,7 @@
     });
     box.addEventListener('focusin', e => { if (e.target.dataset.n && !e.target.dataset.typed) e.target.select(); });
     box.addEventListener('click', e => {
-      const b = e.target.closest('[data-pt]'); if (!b || b.disabled) return;
-      const [i, j] = b.dataset.pt.split(',').map(Number), id = $('#wsPO').value, lv = $('#wsPL').value;
-      propErr(change(c => { const o = obj(id, c); if (!o) return 'Select an object.'; placeFrame(cur(c), o, i, j, lv); return null; }));
+      if (e.target.closest('[data-pick]') && !isObj() && cur()) pickFrame(S.sel.id);
     });
   }
 
@@ -556,7 +846,7 @@
   }
   function paint() {
     if (viewer) { viewer.setItem(isObj() ? S.sel.id : null); viewer.dirty = true; }
-    paintBar(); paintList(); paintProps(); paintStat(); paintNotes();
+    paintBar(); paintList(); paintOp(); paintProps(); paintStat(); paintNotes();
   }
 
   // ---------- start from ----------
@@ -661,17 +951,26 @@
     const typing = e.target.matches && e.target.matches('input:not([type=checkbox]):not([type=color]), select, textarea'), ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     if (ctrl && k === 's') { e.preventDefault(); const b = S.mode === 'sim' && S.simState === 'ok' ? $('#wsApply') : $('#wsSave'); if (!b.disabled) b.click(); return; }
     if (typing) return;
+    if (S.op) {
+      const op = S.op, last = op.kind === 'sketch' && op.pts.length;
+      if (k === 'escape') endOp();
+      else if (k === 'enter') { if (op.kind === 'extrude') extrudeOk(); else if (last) toExtrude(); }
+      else if (last && (k === 'backspace' || (ctrl && k === 'z'))) { op.pts.pop(); if (!op.pts.length) op.face = null; paint(); }
+      else if (!ctrl && k === 's' && op.kind === 'frame') sketch('rect');
+      else return;
+      e.preventDefault(); return;
+    }
     const act = ctrl ? { z: e.shiftKey ? redo : undo, y: redo, c: copy, v: () => { if (S.clip) paste(S.clip.o, S.clip.k); }, d: duplicate, b: drop }[k]
-      : { delete: remove, backspace: remove, escape: () => select(null), arrowleft: () => nudge([-1, 0, 0], e.shiftKey), arrowright: () => nudge([1, 0, 0], e.shiftKey), arrowup: () => nudge([0, 1, 0], e.shiftKey), arrowdown: () => nudge([0, -1, 0], e.shiftKey), pageup: () => nudge([0, 0, 1], e.shiftKey), pagedown: () => nudge([0, 0, -1], e.shiftKey) }[k];
+      : { s: () => useTool('sketch'), f: () => useTool('frame'), m: () => useTool('move'), r: () => useTool('rotate'), delete: remove, backspace: remove, escape: () => select(null), arrowleft: () => nudge([-1, 0, 0], e.shiftKey), arrowright: () => nudge([1, 0, 0], e.shiftKey), arrowup: () => nudge([0, 1, 0], e.shiftKey), arrowdown: () => nudge([0, -1, 0], e.shiftKey), pageup: () => nudge([0, 0, 1], e.shiftKey), pagedown: () => nudge([0, 0, -1], e.shiftKey) }[k];
     if (act) { e.preventDefault(); act(); }
   }
 
   // ---------- start ----------
   async function start() {
-    buildBar(); buildAdd(); bindProps();
+    buildBar(); buildAdd(); bindOp(); bindProps();
     $('#wsUser').addEventListener('click', () => { if (eng()) Auth.logout(); else Auth.requireEng(); });
     const user = () => { $('#wsUser').textContent = eng() ? 'Engineer – log out' : 'Operator – log in'; $('#wsUser').title = eng() ? 'Log out to the operator level' : 'Log in as engineer to edit the workstation'; };
-    user(); App.on('user', () => { user(); paint(); });
+    user(); App.on('user', () => { user(); if (!eng()) endOp(true); paint(); });
     document.addEventListener('keydown', keys);
     S.robots = App.Library.ids().map(id => App.Library.get(id)).concat((await App.Store.listRobots()).filter(d => { try { return App.Robot.create(d).n === 6; } catch (e) { return false; } }));
     const def = S.robots.find(d => d.id === S.robotId) || S.robots.find(d => d.id === ls.get('cell.robot')) || S.robots[0];
