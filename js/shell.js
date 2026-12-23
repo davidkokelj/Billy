@@ -102,7 +102,6 @@
       $$('.wtab', el).forEach(b => b.classList.toggle('on', b.dataset.tab === L.tab));
       $$('.wpane', el).forEach(p => { p.hidden = p.dataset.pane !== L.tab; });
     });
-    $('#bProg').classList.toggle('on', lay.code.shown);
     saveLayout(); App.emit('resize');
   }
   function saveLayout() { clearTimeout(saveT); saveT = setTimeout(() => ls.set('layout2', lay), 300); }
@@ -113,7 +112,10 @@
     lay[id].shown = false;
     if (id === 'code') { made.forEach(o => { lay[o].shown = true; }); made = []; }
   }
-  function openProgramming(id) {
+  // the editor inside this window
+  function dockProgramming(id) {
+    if (!open()) return 'Open a simulation first.';
+    if (!$('#start').hidden) showWorkspace();
     const L = lay.code, m = $('#main').getBoundingClientRect().width;
     if (!L.shown && !L.floating) {
       const used = () => ['left', 'right'].reduce((a, o) => a + (lay[o].shown && !lay[o].floating ? lay[o].size : 28), 0);
@@ -124,6 +126,26 @@
     openWindow('code');
     if (id) App.Editor.open(id); else showLoaded();
     App.Editor.focus();
+    return null;
+  }
+  // Programming opens in its own window; an open one comes to the front as it is. Only when the editor is already in
+  // this window, a program is opened here.
+  let progWin = null;
+  const desktop = /Electron/.test(navigator.userAgent), progCh = window.BroadcastChannel ? new BroadcastChannel('armctrl-programming') : null;
+  function openProgramming(id) {
+    if (lay.code.shown && id) { dockProgramming(id); return; }
+    if (lay.code.shown) popOut(); else openSeparate(id);
+  }
+  function openSeparate(id) {
+    const tell = () => { if (id && progCh) progCh.postMessage({ t: 'open', id }); };
+    if (!desktop && progWin && !progWin.closed) { progWin.focus(); tell(); return true; }
+    const g = id ? null : open() && App.Control.getProgram(), first = id || (g && g.id);
+    const w = window.open('programming.html' + (first ? '?id=' + encodeURIComponent(first) : ''), 'armctrl-programming', `popup,width=${Math.min(1280, screen.availWidth)},height=${Math.min(860, screen.availHeight)}`);
+    if (w) { progWin = w; w.focus(); return true; }
+    if (desktop) { tell(); return true; } // the desktop program answers null when it brings the open window to the front
+    App.toast('The browser blocked the new window, so the editor opens here. Allow pop-up windows for this page to use a separate window.', 'warn', 8000);
+    dockProgramming(id);
+    return false;
   }
   // the editor shows the program of the open simulation (a new one is stored a moment after opening)
   async function showLoaded() {
@@ -134,11 +156,7 @@
   }
   async function popOut() {
     if (App.Editor.flush) await App.Editor.flush();
-    const id = App.Editor.current ? App.Editor.current() : null;
-    const w = window.open('programming.html' + (id ? '?id=' + encodeURIComponent(id) : ''), 'armctrl-programming', `popup,width=${Math.min(1280, screen.availWidth)},height=${Math.min(860, screen.availHeight)}`);
-    if (!w && !/Electron/.test(navigator.userAgent)) { App.toast('The browser blocked the new window. Allow pop-up windows for this page and try again.', 'warn', 7000); return; }
-    if (w) w.focus(); // the desktop program answers null when it brings a window to the front that was open already
-    hideWindow('code'); layout();
+    if (openSeparate(App.Editor.current ? App.Editor.current() : null)) { hideWindow('code'); layout(); }
   }
   const tabVisible = (id, tab) => open() && lay[id].shown && lay[id].tab === tab;
   function resetLayout() { made = []; Object.entries(WIN).forEach(([id, d]) => { lay[id] = { shown: !HIDDEN.includes(id), floating: false, tab: d.tabs[0][0], size: d.size, x: floatX(id), y: 160, w: d.w, h: d.h }; }); layout(); }
@@ -152,8 +170,7 @@
     App.Cells.edit({ mode: 'sim' });
   }
   const MENUS = {
-    view: () => [{ label: 'Workstation…', title: 'Change the objects and frames around the robot. This is done in its own window, not in the simulation view', act: editWorkstation }, { sep: true },
-      { label: 'Position readout', on: !$('#hud').hidden, act: () => { $('#hud').hidden = !$('#hud').hidden; ls.set('hud', !$('#hud').hidden); live(); } },
+    view: () => [{ label: 'Position readout', on: !$('#hud').hidden, act: () => { $('#hud').hidden = !$('#hud').hidden; ls.set('hud', !$('#hud').hidden); live(); } },
       { label: 'Reset window layout', act: resetLayout }],
     help: () => [{ label: 'Keyboard and mouse', act: shortcutsHelp }, { label: 'Self-test', act: runSelfTest }, { label: 'Change engineer password', act: App.Auth.changePassword }, { sep: true }, { label: 'About ArmCtrl', act: about }],
   };
@@ -173,7 +190,8 @@
     $('#bFile').addEventListener('click', showStart);
     $('#bSave').innerHTML = icon('save') + '<span>Save</span>'; $('#bSave').addEventListener('click', () => S().save());
     $('#bProg').innerHTML = icon('program') + '<span>Programming</span>';
-    $('#bProg').addEventListener('click', () => { if (lay.code.shown) { hideWindow('code'); layout(); } else openProgramming(); });
+    $('#bProg').addEventListener('click', () => openProgramming());
+    $('#bModel').innerHTML = icon('cube') + '<span>Modeling</span>'; $('#bModel').addEventListener('click', editWorkstation);
     [['view', '#bView'], ['help', '#bHelp']].forEach(([id, sel]) => {
       const b = $(sel);
       b.addEventListener('click', e => { if (menu && menu.id === id) closeMenu(); else openMenu(id, b, e.detail === 0); });
@@ -283,5 +301,5 @@
     App.on('live', live); App.on('move', live); App.on('tool', live);
     refreshTitle();
   }
-  App.Shell = { init, modal, closeModal, confirm, isEng, requireEng, select, showStart, showWorkspace, openWindow, openProgramming, popOut, tabVisible, editWorkstation };
+  App.Shell = { init, modal, closeModal, confirm, isEng, requireEng, select, showStart, showWorkspace, openWindow, openProgramming, dockProgramming, popOut, tabVisible, editWorkstation };
 })();

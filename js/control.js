@@ -504,6 +504,7 @@
   // every command returns an error text, or an object with the results (or nothing)
   const CMDS = {
     load: a => loadId(a.id),
+    dock: a => App.Shell.dockProgramming(typeof a.id === 'string' ? a.id : null), // the programming window moves into this window
     async run(a) {
       const id = a.id != null ? a.id : ui.prog && ui.prog.id;
       if (!id) return 'No program is loaded.';

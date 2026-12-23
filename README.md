@@ -28,7 +28,7 @@ Geometry and masses are approximations from public data, not manufacturer models
 
 ## Workspace
 
-- **Top bar:** File (start screen), Save, Programming, View, Help, user level and E-STOP.
+- **Top bar:** File (start screen), Save, Programming, Modeling, View, Help, user level and E-STOP.
 - **Left – Model tree:** every part of the arm from the base to the tool. Click a part (or click it
   in the 3D view) to change its length, weight, friction and limits.
 - **Left – Move:** move the arm by joint angle, or along and around the axes of the base, the tool or a
@@ -36,7 +36,9 @@ Geometry and masses are approximations from public data, not manufacturer models
 - **Left – Simulation run:** replay and tool path.
 - **Right – Simulation control:** start, stop, reset, speed; run a program.
 - **Bottom – Trend, Tuning, Alarms.**
-- **Programming:** the program library and editor, docked in the window or in its own window.
+- **Programming:** the program library and editor. It opens in its own window; **Show in main window** moves it into
+  the simulator, **Separate window** moves it out again.
+- **Modeling:** changes the workstation of the open simulation, in its own window.
 
 Every window can be minimised to the edge of the screen, resized with its divider, or floated.
 **View ▸ Reset window layout** restores the default.
@@ -92,8 +94,8 @@ accidental changes; it is not a security barrier.
 ## Programming
 
 Programs are kept in a library on the computer, so there is no need to look for files: find a program by
-name or search the text of all programs. The editor marks errors while typing. **Separate window** moves
-it to its own window, for example on a second monitor; it stays connected to the simulator.
+name or search the text of all programs. The editor marks errors while typing. It opens
+in its own window, for example on a second monitor, and stays connected to the simulator.
 The Windows installer also adds the shortcut **ArmCtrl Programming**, which opens only this window.
 
 | Instruction | Meaning |

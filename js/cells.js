@@ -137,6 +137,7 @@
 
   // ---------- workstation window ----------
   // opt: { mode: 'new' | 'own' | 'sim', id?, robotId? }; returns true when the window was opened
+  let win = null;
   async function edit(opt = {}) {
     if (!(await App.Auth.requireEng())) return false;
     const p = App.state && App.state.project, q = new URLSearchParams({ mode: ['new', 'own', 'sim'].includes(opt.mode) ? opt.mode : 'new' });
@@ -144,9 +145,10 @@
     if (opt.mode === 'sim' && !p) { App.toast('Open a simulation first.', 'warn'); return false; }
     if (id) q.set('id', id);
     if (robot) q.set('robot', robot);
+    if (win && !win.closed && !/Electron/.test(navigator.userAgent)) { let same = false; try { same = win.location.search === '?' + q; } catch (e) { /* another page */ } if (same) { win.focus(); return true; } } // nothing is loaded again
     const w = window.open('workstation.html?' + q, 'armctrl-workstation', `popup,width=${Math.min(1360, screen.availWidth)},height=${Math.min(860, screen.availHeight)}`);
     if (!w && !/Electron/.test(navigator.userAgent)) { App.toast('The browser blocked the new window. Allow pop-up windows for this page and try again.', 'warn', 7000); return false; }
-    if (w) w.focus(); // the desktop program answers null when it brings a window to the front that was open already
+    if (w) { win = w; w.focus(); } // the desktop program answers null when it brings a window to the front that was open already
     return true;
   }
 

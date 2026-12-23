@@ -1,7 +1,7 @@
 {
   "name": "armctrl",
   "productName": "ArmCtrl",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Robot arm control simulator with a programming window",
   "main": "electron/main.js",
   "private": true,

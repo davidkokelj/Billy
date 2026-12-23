@@ -61,10 +61,14 @@ async function main() {
   const r = await evaluate(page, TEST);
   console.log(r);
   if (!(r.simTime > 0) || !['run', 'end'].includes(r.state) || !r.saved || r.alarms.length) throw new Error('the simulation did not run correctly: ' + JSON.stringify(r));
-  await evaluate(page, 'App.Shell.openProgramming(); App.Shell.popOut()');
+  await evaluate(page, "document.querySelector('#bProg').click()");
   const e = await evaluate(await find('programming.html'), TEST2);
   console.log(e);
   if (!e.online || !e.pose || !e.programs) throw new Error('the programming window is not connected to the simulator');
+  const docked = await evaluate(await find('programming.html'), "document.querySelector('#pgDock').click(); 1").then(() => sleep(3000)).then(() => evaluate(page, "!document.querySelector('#w-code').hidden && document.querySelector('#w-code').offsetWidth > 100"));
+  const left = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(x => x.type === 'page' && x.url.includes('programming.html')).length;
+  console.log({ docked, left });
+  if (!docked || left) throw new Error('the editor did not move into the main window');
   await evaluate(page, "window.open('workstation.html?mode=sim', 'armctrl-workstation', 'popup'); 1");
   const w = await evaluate(await find('workstation.html'), TEST3);
   console.log(w);

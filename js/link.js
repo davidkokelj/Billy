@@ -4,7 +4,7 @@
 (function () {
   const CHANNEL = 'armctrl-link', TIMEOUT = 4000, LOST = 3000; // [ms]
   const SLOW = { check: 40000, solve: 10000, configs: 10000, run: 10000, load: 10000, setCell: 10000 }; // commands that calculate or read the library
-  const CMDS = ['load', 'run', 'hold', 'stop', 'pose', 'goto', 'check', 'solve', 'xyz', 'scene', 'cell', 'setCell', 'configs'];
+  const CMDS = ['load', 'run', 'hold', 'stop', 'pose', 'goto', 'check', 'solve', 'xyz', 'scene', 'cell', 'setCell', 'configs', 'dock'];
   const OFFLINE = { online: false, robotId: null, robotName: '', programId: null, state: 'idle', active: false, line: -1, msg: '', simRunning: false, estop: false, replay: false,
     curId: null, ids: [], note: '', tool: 0, tools: [], frames: [], cell: null };
   const uid = () => { const r = new Uint32Array(2); crypto.getRandomValues(r); return r[0].toString(36) + r[1].toString(36); };

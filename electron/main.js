@@ -34,7 +34,7 @@ function setUp(win, kind) {
   win.webContents.setWindowOpenHandler(({ url }) => {
     const child = childKind(url);
     if (child) {
-      if (wins[child]) { wins[child].loadURL(url); show(wins[child]); return { action: 'deny' }; }
+      if (wins[child]) { if (child === 'cell' && wins[child].webContents.getURL() !== url) wins[child].loadURL(url); show(wins[child]); return { action: 'deny' }; }
       return { action: 'allow', overrideBrowserWindowOptions: options(child) };
     }
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
