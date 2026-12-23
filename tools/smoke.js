@@ -9,6 +9,7 @@ const TEST = `(async () => {
   for (let i = 0; i < 60 && !document.querySelector('.st-newcard'); i++) await W(250);
   document.querySelector('.st-newcard').click(); await W(1500);
   document.querySelector('#stCreate').click(); await W(3000);
+  for (let i = 0; i < 120 && !(App.Control.getProgram && App.Control.getProgram()); i++) await W(250); // the demo program is calculated first
   const s = App.state.sim; if (!s) throw new Error('no simulation was created');
   App.Control.run(); await W(3000);
   const t = s.t, state = App.Control.runner.state; s.stop();
@@ -59,7 +60,7 @@ async function main() {
   const page = await find('index.html');
   const r = await evaluate(page, TEST);
   console.log(r);
-  if (!(r.simTime > 0) || !['run', 'end'].includes(r.state) || !r.saved || r.alarms.length) throw new Error('the simulation did not run correctly');
+  if (!(r.simTime > 0) || !['run', 'end'].includes(r.state) || !r.saved || r.alarms.length) throw new Error('the simulation did not run correctly: ' + JSON.stringify(r));
   await evaluate(page, 'App.Shell.openProgramming(); App.Shell.popOut()');
   const e = await evaluate(await find('programming.html'), TEST2);
   console.log(e);
@@ -71,5 +72,5 @@ async function main() {
 }
 
 const app = spawn(exe, [`--remote-debugging-port=${PORT}`, '--enable-unsafe-swiftshader'], { stdio: 'inherit' });
-const timer = setTimeout(() => { console.error('Time limit reached'); app.kill(); process.exit(1); }, 120000);
-main().then(() => 0, e => { console.error(e); return 1; }).then(code => { clearTimeout(timer); app.kill(); process.exit(code); });
+const timer = setTimeout(() => { console.error('Time limit reached'); console.log('::error::Start-up test: time limit reached'); app.kill(); process.exit(1); }, 180000);
+main().then(() => 0, e => { console.error(e); console.log('::error::Start-up test: ' + String(e && e.message).replace(/\s+/g, ' ').slice(0, 600)); return 1; }).then(code => { clearTimeout(timer); app.kill(); process.exit(code); });
