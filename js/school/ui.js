@@ -92,8 +92,6 @@
   // o: area, page, title (text or node), actions, main (nodes), cls
   function shell(o) {
     const me = App.School.me, entry = (href, label, ic, on) => h('a', { class: 'n', href, 'aria-current': on ? 'page' : null }, icon(ic, 24), h('span', {}, label)), items = MENU[o.area].map(([p, ic]) => entry(`#/${o.area}/${p}`, t(p), ic, o.page === p));
-    if (o.area === 'a' && me.classes.some(c => c.role === 'teacher')) items.push(entry('#/t/home', t('teacherEntry'), 'students'));      // only the administrator has two areas
-    if (o.area === 't' && me.role === 'admin') items.push(entry('#/a/licences', t('licences'), 'licence'));
     return h('div', { class: 'shell' }, h('nav', { class: 'rail', 'aria-label': t('menu') }, logo(), items),
       h('div', { class: 'page' }, h('header', { class: 'top' }, h('h1', { tabindex: '-1' }, o.title), h('div', { class: 'act' }, o.actions),
         h('a', { class: 'acc', href: `#/${o.area}/profile`, 'aria-label': `${t('profile')}, ${me.name}`, 'aria-current': o.page === 'profile' ? 'page' : null }, avatar(me.name, '', App.UI.myPhoto), h('span', { class: 'nm' }, me.name))),

@@ -2,13 +2,13 @@
 import { cpSync, readdirSync, rmSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url)), out = root + 'dist-web/';
-const FILES = ['index.html', 'app.html', 'programming.html', 'workstation.html', 'school.html', 'privacy.html', 'css', 'js', 'site', 'tasks', 'testdata', 'vendor', 'fonts', 'img'];
+const FILES = ['index.html', 'app.html', 'programming.html', 'workstation.html', 'school.html', 'admin.html', 'privacy.html', 'css', 'js', 'site', 'tasks', 'testdata', 'vendor', 'fonts', 'img'];
 rmSync(out, { recursive: true, force: true }); mkdirSync(out);
 for (const f of FILES) if (existsSync(root + f)) cpSync(root + f, out + f, { recursive: true });
 const cfg = existsSync(root + 'js/school/config.js') ? readFileSync(root + 'js/school/config.js', 'utf8') : '', url = (/https:\/\/[a-z0-9.-]+/.exec(cfg) || [''])[0];
 for (const f of existsSync(out + 'tasks') ? readdirSync(out + 'tasks') : []) if (f.startsWith('sample-')) rmSync(out + 'tasks/' + f);   // solutions
 // the strict rules in the pages stay; only the address of our own server is added, and only in this copy
-if (url) for (const f of ['app.html', 'school.html', 'programming.html']) if (existsSync(out + f)) {
+if (url) for (const f of ['app.html', 'school.html', 'admin.html', 'programming.html']) if (existsSync(out + f)) {
   const h = readFileSync(out + f, 'utf8'), n = h.replace(/(http-equiv="Content-Security-Policy" content="[^"]*?connect-src [^";]*)/, `$1 ${url}`);
   if (n === h) throw new Error(`${f}: the Content-Security-Policy has no connect-src.`);
   writeFileSync(out + f, n);

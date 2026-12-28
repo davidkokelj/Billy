@@ -139,3 +139,13 @@ Ask for these permissions only when a teacher clicks "Connect", never at sign-in
 - Supabase, custom providers: https://supabase.com/docs/guides/auth/custom-oauth-providers
 - ArnesAAI for developers: https://aai.arnes.si/aai/zarazvijalce
 - ArnesAAI special terms: https://www.arnes.si/files/2019/04/Posebni-pogoji-za-uporabo-infrastrukture-federacije-ArnesAAI.pdf
+
+## The administrator
+`admin.html` has its own session, only in the open tab. First the address and password, then a code from an app on the phone. The first person who signs in with the address of the administrator sets up the phone, so do it right after `npm run setup`.
+
+**Phone lost, key on paper:** type the key into the app on the new phone.
+**Phone and key lost:** sign in to Supabase, open **SQL Editor** and run this with the address of the administrator. The next sign-in asks for a new phone.
+```sql
+delete from auth.mfa_factors where user_id = (select id from auth.users where email = 'ADDRESS');
+```
+So protect the Supabase account with a second step as well.

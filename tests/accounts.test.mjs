@@ -1,6 +1,6 @@
 // npm run db && npm run test:accounts      Who may have an account, free trials, orders, and the holes the security test found.
 // Only against the test database on this computer. Makes its own schools and deletes them again.
-import { createClient } from '@supabase/supabase-js'; import { readFileSync } from 'node:fs'; import assert from 'node:assert/strict'; import { localStatus } from '../tools/local.mjs';
+import { createClient } from '@supabase/supabase-js'; import { readFileSync } from 'node:fs'; import assert from 'node:assert/strict'; import { localStatus } from '../tools/local.mjs'; import { totp } from './totp.mjs';
 const env = localStatus(); assert.match(env.API_URL, /127\.0\.0\.1|localhost/);
 const opt = { auth: { persistSession: false, autoRefreshToken: false } }, root = createClient(env.API_URL, env.SECRET_KEY, opt), anon = createClient(env.API_URL, env.PUBLISHABLE_KEY, opt), run = Date.now().toString(36), D = `${run}.accounts.test`, D2 = `trial-${run}.accounts.test`, ids = new Set(), schools = new Set();
 const ok = async p => { const r = await p; if (r.error) throw new Error(r.error.message); return r.data; }, step = t => console.log('ok  ' + t), day = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
@@ -57,7 +57,14 @@ try {
   const tk = await ok(ana.rpc('assign', { class: klass, task: at })), bad = w => no(luka.rpc('hand_in', { assignment: tk, program: { ...good, ...w } }), /not valid/); await bad({ main: { ...good.main, name: '<img>' } }); await bad({ main: { ...good.main, src: 'X\n'.repeat(6000) } }); step('programs without a proper name or with thousands of lines are refused');
   await ok(boss.rpc('admin_remove_teacher', { teacher: ana.id })); await no(ana.from('classes').update({ archived: false }).eq('id', klass).select(), /belongs to another school/); assert.equal((await ok(root.from('classes').select('archived').eq('id', klass)))[0].archived, true); step('a teacher who left can\'t open the class again');
   await ok(tea.rpc('become_teacher', { code: await ok(boss.rpc('admin_teacher_code', { school, uses: 1 })) })); assert.equal((await ok(tea.from('classes').select('id').eq('archived', false))).length, 0); step('a teacher who changes the school leaves no open class on the old licence');
+  const past = await ok(boss.rpc('admin_history')), lines = past.filter(h => h.school === 'Accounts ' + run); assert(lines.some(h => h.what === 'licences' && h.who === `boss@${D}` && h.old && h.new && h.old.seats !== h.new.seats)); assert(!JSON.stringify(lines).includes('T-'));
+  for (const c of [boss, anon]) assert((await c.from('admin_log').select('id')).error); assert((await root.from('admin_log').update({ who: 'x' }).eq('id', lines[0].id)).error); assert((await root.from('admin_log').delete().eq('id', lines[0].id)).error);
+  step('the history shows who changed what; nobody can change it, no code is in it');
+  const f = await ok(boss.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'phone' })); await ok(boss.auth.mfa.challengeAndVerify({ factorId: f.id, code: totp(f.totp.secret) })); await ok(boss.rpc('admin_overview'));
+  const thief = await signIn(`boss@${D}`); for (const n of ['admin_overview', 'admin_requests', 'admin_history']) await no(thief.rpc(n), /administrator/); await no(thief.rpc('admin_save_school', { school_name: 'x' }), /administrator/); await no(thief.rpc('delete_me'), /phone/); await no(thief.auth.mfa.unenroll({ factorId: f.id }), /./); await no(thief.auth.updateUser({ password: 'Another-long-one-1' }), /AAL2/);
+  step('with a phone the mailbox or the password alone opens nothing of the administrator');
   console.log('All account tests passed.');
+} catch (e) { if (process.env.GITHUB_ACTIONS) console.log('::error::' + String(e.stack).replace(/\n/g, '%0A')); throw e;      // readable on the page of the run
 } finally {
   await root.from('admin_emails').delete().eq('email', `boss@${D}`); await root.from('requests').delete().like('email', `%@${D2}`); for (const s of schools) await root.from('schools').delete().eq('id', s); for (const id of ids) await root.auth.admin.deleteUser(id);
 }

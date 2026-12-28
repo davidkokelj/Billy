@@ -77,6 +77,7 @@ const google = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), ms = !!(env
 const html = readFileSync(root + 'supabase/templates/code.html', 'utf8'), auth = {
   site_url: site + '/school.html', uri_allow_list: [site + '/school.html', 'http://127.0.0.1:8765/school.html', 'http://localhost:8765/school.html'].join(','),
   disable_signup: false, external_anonymous_users_enabled: false, security_manual_linking_enabled: true, external_email_enabled: true, mailer_autoconfirm: false,
+  mfa_totp_enroll_enabled: true, mfa_totp_verify_enabled: true,   // the second step of the administrator
   password_min_length: 10, security_update_password_require_reauthentication: true, mailer_notifications_password_changed_enabled: true,   // sign-in with a password (js/school/view-sign-in.js)
   mailer_otp_length: 6, mailer_otp_exp: 900, mailer_subjects_magic_link: 'RoboDisce: {{ .Token }}', mailer_subjects_confirmation: 'RoboDisce: {{ .Token }}', mailer_templates_magic_link_content: html, mailer_templates_confirmation_content: html,
   rate_limit_otp: 200, rate_limit_verify: 200, rate_limit_token_refresh: 500, external_google_enabled: google, external_azure_enabled: ms,
@@ -115,4 +116,4 @@ if (!mail) say('\nNo SMTP_USER / SMTP_PASS: Supabase now sends codes only to mem
 if (!google) say(`\nTo add Google later: redirect address ${url}/auth/v1/callback, then put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET into .env.setup and run this again.`);
 if (!ms) say(`To add Microsoft later: the same redirect address, then MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET.`);
 if (![up, ping, closed, fn].every(Boolean)) stop('Something does not answer yet. Run "npm run setup" again in a minute.');
-say(`\nReady: ${site}/school.html   Administrator: ${env.ADMIN_EMAIL}`);
+say(`\nReady: ${site}/school.html   Administrator: ${site}/admin.html, ${env.ADMIN_EMAIL}`);

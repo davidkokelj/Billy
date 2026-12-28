@@ -85,6 +85,7 @@ Still to do with the server:
 - An assignment keeps a copy of the task. Later changes don't touch a running task.
 - Seats, licences, roles, attempts and times are decided in functions, never in the browser.
 - A wrong class code is counted: 10 tries in 10 minutes.
+- The administrator needs the second step: `is_admin()` is false as long as a phone is set up and its code was not typed in this session. The table `admin_log` is written by triggers; nobody can change or delete a line, the website can't even read it except through `admin_history()`.
 - An address counts for the e-mail list and the administrator only when it is confirmed. From Microsoft only with the claim `xms_edov`.
 - An invitation by e-mail must be accepted. A student can leave a class.
 - Students read their results only through `my_work()`, which leaves out what the class turned off. Points of a test come from the teacher.

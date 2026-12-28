@@ -10,8 +10,8 @@
   App.pickClass = (area, id) => ss.set('robodisce.class.' + area, id);
   const mine = area => S.me.classes.filter(c => c.role === (area === 't' ? 'teacher' : 'student')), pick = area => { const l = mine(area), id = ss.get('robodisce.class.' + area); return l.find(c => c.id === id) || l[0] || null; };
   const teacher = () => S.me.role === 'teacher' || mine('t').length > 0;
-  const homeArea = () => (S.me.role === 'admin' ? 'a' : teacher() ? 't' : 's'), HOME = { a: '#/a/licences', t: '#/t/home', s: '#/s/home' };
-  const may = area => (area === 'a' ? S.me.role === 'admin' : area === 't' ? teacher() || S.me.role === 'admin' : area === 's' ? mine('s').length > 0 : false);
+  const homeArea = () => (App.adminPage ? 'a' : teacher() ? 't' : 's'), HOME = { a: '#/a/licences', t: '#/t/home', s: '#/s/home' };
+  const may = area => (area === 'a' || App.adminPage ? area === 'a' && App.adminPage && S.me.role === 'admin' : area === 't' ? teacher() || S.me.role === 'admin' : area === 's' ? mine('s').length > 0 : false);
 
   function problem(e, again) { console.warn(e); show(App.mini(h('p', { role: 'alert' }, App.errText(e)), UI.button(t('again'), again, { kind: 'pri' }))); }
 
@@ -47,7 +47,13 @@
     ready = false; run++; fresh = fresh || ss.get('robodisce.signing') === '1' || ss.get(NEW) === '1'; ss.set('robodisce.signing', null);
     try {
       if (!(await S.session())) { signIn(); return; }
-      await S.start(); App.setLang(S.me.locale || App.lang); if (S.me.password === false || ss.get(NEW) === '1') { V.password(show, S.me.email, () => { ss.set(NEW, null); return App.begin(area, fresh); }); return; } if (!S.me.locale) S.saveProfile({ locale: App.lang }).catch(() => {});
+      await S.start(); App.setLang(S.me.locale || App.lang);
+      // the page of the administrator: the phone before everything else
+      if (App.adminPage) {
+        if (S.me.role !== 'admin') { show(App.mini(h('p', { role: 'alert' }, t('onlyAdmin')), UI.button(t('signOut'), () => App.signOut(), { kind: 'pri' }))); return; }
+        const s = await S.second(); if (s.state !== 'ok') { const made = s.state === 'new' ? await S.newPhone() : null; V.second(show, made ? made.id : s.id, made, () => App.begin(area, fresh)); return; }
+      }
+      if (S.me.password === false || ss.get(NEW) === '1') { V.password(show, S.me.email, () => { ss.set(NEW, null); return App.begin(area, fresh); }); return; } if (!S.me.locale) S.saveProfile({ locale: App.lang }).catch(() => {});
       S.photo().then(p => { if (p && !UI.myPhoto) { UI.myPhoto = p; const a = root.querySelector('.acc .av'); if (a) a.replaceWith(UI.avatar('', '', p)); } }).catch(() => {});
       let code = ss.get(CODE), bad = null;
       // somebody who was already signed in only clicked a link: ask first, then act
@@ -56,8 +62,8 @@
         try { if (code.startsWith('T-')) await S.teacherCode(code); else App.pickClass('s', (await S.join(code)).class_id); area = code.startsWith('T-') ? 't' : 's'; ss.set(CODE, null); await S.start(); }
         catch (e) { if (App.errKey(e) === 'eNet') throw e; ss.set(CODE, null); bad = App.errText(e); }
       }
-      if (S.me.invites.length) { V.invite(show, S.me.invites[0], () => App.begin('s')); return; }
-      if (homeArea() === 's' && !mine('s').length) { join(bad); return; }
+      if (S.me.invites.length && !App.adminPage) { V.invite(show, S.me.invites[0], () => App.begin('s')); return; }
+      if (homeArea() === 's' && !mine('s').length && !(area === 't' && may('t'))) { join(bad); return; }
       if (bad) note(bad, 8000);
       ready = true;
       const h0 = location.hash; if (area && may(area) && !(h0.startsWith(`#/${area}/`))) location.replace(HOME[area]);

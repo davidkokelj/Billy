@@ -1,7 +1,7 @@
-// node tests/e2e.mjs --local | --cloud      The whole way through the classroom in a real browser, E01 to E16 (docs/school/PLAN.md, step 10), E17 free trial and order, E18 shared computers, E19 passwords.
+// node tests/e2e.mjs --local | --cloud      The whole way through the classroom in a real browser, E01 to E16 (docs/school/PLAN.md, step 10), E17 free trial and order, E18 shared computers, E19 passwords, E20 the page of the administrator.
 // Accounts end with .e2e.robodisce.test, no mail is sent: only refused addresses ask the server for a code. Everything this run makes is deleted at the end, also after an error. SHOTS=<folder> saves pictures.
 import { createClient } from '@supabase/supabase-js'; import { chromium } from 'playwright'; import { spawn } from 'node:child_process'; import { readFileSync } from 'node:fs'; import { createServer } from 'node:net'; import { fileURLToPath } from 'node:url'; import assert from 'node:assert/strict';
-import { localStatus, cloudStatus } from '../tools/local.mjs';
+import { localStatus, cloudStatus } from '../tools/local.mjs'; import { totp } from './totp.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url)), cloud = process.argv.includes('--cloud'), env = cloud ? await cloudStatus() : localStatus(), run = Date.now().toString(36), SHOTS = process.env.SHOTS;
 const admin = createClient(env.API_URL, env.SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } }), DOMAIN = run + '.e2e.robodisce.test', mail = n => `${n}@${n === 'boss' ? 'trial-' : ''}${DOMAIN}`, ok = async p => { const r = await p; if (r.error) throw new Error(r.error.message); return r.data; };
 const ids = {}, solution = JSON.parse(readFileSync(root + 'tests/solutions/three-parts.json', 'utf8'));
@@ -12,7 +12,7 @@ if (!base) {      // cloud without SITE_URL: this computer serves the pages, the
   server = spawn(process.execPath, [root + 'tools/serve.mjs', ...(cloud ? [] : ['--local'])], { cwd: root, env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r, no) => { server.stdout.once('data', r); server.once('exit', () => no(new Error('The website did not start.'))); }); base = `http://127.0.0.1:${port}`;
 }
-base = base.replace(/\/(school\.html)?$/, '') + '/'; const S = base + 'school.html', hosts = [new URL(base).origin, new URL(env.API_URL).origin];
+base = base.replace(/\/(school\.html)?$/, '') + '/'; const S = base + 'school.html', ADM = base + 'admin.html', hosts = [new URL(base).origin, new URL(env.API_URL).origin];
 const browser = await chromium.launch(), problems = []; let expected = 0;     // while a refused request is part of the check, the console may name it
 // one person at one computer
 async function person(name, ctx, askServer) {
@@ -23,14 +23,16 @@ async function person(name, ctx, askServer) {
   return p;
 }
 // the first time with a code and a new password, later with the password
+let phone = '';      // the key in the "phone" of the administrator
+const phoneStep = async p => { await h1(p, 'Second step'); const s = p.locator('.secret'); if (await s.count()) phone = (await s.innerText()).trim(); await p.getByLabel('Code from the phone').fill(totp(phone)); await btn(p, 'Next').click(); };
 const PASS = 'Robot-' + run + '-arm', hasPass = new Set();
 async function signIn(p, name, url = S) {
   if (hasPass.has(name)) { await p.goto(url); await p.getByLabel('E-mail').fill(mail(name)); await p.getByLabel('Password').fill(PASS); await btn(p, 'Sign in').click(); await p.getByLabel('Password').waitFor({ state: 'detached' }); return; }
   await p.goto(url); await btn(p, 'First time here').click(); await p.getByLabel('E-mail').fill(mail(name)); await p.getByRole('button', { name: 'Send code' }).click(); const f = p.getByLabel('Code from the e-mail'); await f.waitFor();
-  const d = await ok(admin.auth.admin.generateLink({ type: 'magiclink', email: mail(name) })); ids[name] = d.user.id; await f.fill(d.properties.email_otp); await btn(p, 'Next').click(); await h1(p, 'Choose a password'); await p.getByLabel('New password').fill(PASS); await btn(p, 'Save').click(); await p.getByLabel('New password').waitFor({ state: 'detached' }); hasPass.add(name);
+  const d = await ok(admin.auth.admin.generateLink({ type: 'magiclink', email: mail(name) })); ids[name] = d.user.id; await f.fill(d.properties.email_otp); await btn(p, 'Next').click(); if (url === ADM) { await h1(p, 'Second step'); await look(p, 'admin-phone'); await phoneStep(p); } await h1(p, 'Choose a password'); await p.getByLabel('New password').fill(PASS); await btn(p, 'Save').click(); await p.getByLabel('New password').waitFor({ state: 'detached' }); hasPass.add(name);
 }
 const h1 = (p, t) => p.getByRole('heading', { level: 1, name: t }).waitFor(), text = (p, t) => p.getByText(t).filter({ visible: true }).first().waitFor(), block = (p, n) => p.getByRole('region', { name: n, exact: true });
-const go = async (p, hash) => { await p.goto(S + hash); await p.reload(); await p.locator('.shell').waitFor(); }, btn = (p, n) => p.getByRole('button', { name: n, exact: true });
+const go = async (p, hash) => { await p.goto((p === A ? ADM : S) + hash); await p.reload(); await p.locator('.shell').waitFor(); }, btn = (p, n) => p.getByRole('button', { name: n, exact: true });
 const arm = p => p.waitForFunction(() => typeof App !== 'undefined' && App.state && App.state.sim && document.querySelector('.tk'), null, { timeout: 40000 }), saved = p => p.waitForFunction(() => /^Saved/.test(document.querySelector('#tkSaved').textContent), null, { timeout: 20000 });
 // the program of the task in the simulator: read it, or change it like the editor does
 const src = p => p.evaluate(async () => (await App.Programs.list()).find(x => x.name === App.Control.getProgram().name).src);
@@ -40,7 +42,7 @@ async function handIn(p) { await p.locator('#tkHand').click(); await p.locator('
 const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` }); };
 
 let failed = 0; const only = process.argv.filter(a => /^E\d\d$/.test(a));
-async function step(id, what, fn) { const n = problems.length, t = Date.now(); try { await fn(); if (problems.length > n) throw new Error(problems.slice(n, n + 4).join(' | ')); console.log(`ok  ${id} ${what} (${((Date.now() - t) / 1000).toFixed(1)} s)`); } catch (e) { failed++; console.log(`FAIL ${id} ${what}: ${String(e.message).slice(0, 700)}`); if (SHOTS) for (const [i, c] of browser.contexts().entries()) for (const p of c.pages()) await p.screenshot({ path: `${SHOTS}/${id}-${i}.png` }).catch(() => {}); throw e; } }
+async function step(id, what, fn) { const n = problems.length, t = Date.now(); try { await fn(); if (problems.length > n) throw new Error(problems.slice(n, n + 4).join(' | ')); console.log(`ok  ${id} ${what} (${((Date.now() - t) / 1000).toFixed(1)} s)`); } catch (e) { failed++; if (process.env.GITHUB_ACTIONS) console.log(`::error::${id} ${String(e.message).slice(0, 700).replace(/\n/g, '%0A')}`); console.log(`FAIL ${id} ${what}: ${String(e.message).slice(0, 700)}`); if (SHOTS) for (const [i, c] of browser.contexts().entries()) for (const p of c.pages()) await p.screenshot({ path: `${SHOTS}/${id}-${i}.png` }).catch(() => {}); throw e; } }
 
 // four widths: nothing may stick out sideways
 const wide = p => p.evaluate(() => { const w = document.documentElement.clientWidth; return document.documentElement.scrollWidth > w + 1 ? [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > w + 1 && !e.closest('.box')).slice(0, 3).map(e => e.tagName + '.' + e.className).join(' ') || 'page' : ''; });
@@ -51,8 +53,8 @@ let A, T, N, L, X, code, link, task, cls, sub;
 try {
   await ok(admin.from('admin_emails').insert({ email: mail('admin') }));
   await step('E01', 'the administrator adds a school with 2 seats and makes a teacher code', async () => {
-    A = await person('admin'); await signIn(A, 'admin'); await h1(A, 'Licences'); await A.getByLabel('Name').fill('Šola ' + run); await A.getByLabel('E-mail addresses of the school').fill('@' + DOMAIN); await A.getByLabel('Students').fill('2'); await A.getByLabel('Until').fill(new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10)); await btn(A, 'Save').click();
-    const row = A.getByRole('row', { name: new RegExp('Šola ' + run) }); await row.waitFor(); assert.match(await row.innerText(), /0 of 2[\s\S]*Active/); await row.getByRole('button', { name: /^Teacher code/ }).click(); code = (await A.locator('dialog .kc b').innerText()).trim(); assert.match(code, /^T-/); await shot(A, 'admin'); await btn(A, 'Done').click();
+    A = await person('admin'); await signIn(A, 'admin', ADM); await h1(A, 'Licences'); await A.getByLabel('Name').fill('Šola ' + run); await A.getByLabel('E-mail addresses of the school').fill('@' + DOMAIN); await A.getByLabel('Students').fill('2'); await A.getByLabel('Until').fill(new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10)); await btn(A, 'Save').click();
+    const row = A.getByRole('row', { name: new RegExp('^Šola ' + run) }); await row.waitFor(); assert.match(await row.innerText(), /0 of 2[\s\S]*Active/); await row.getByRole('button', { name: /^Teacher code/ }).click(); code = (await A.locator('dialog .kc b').innerText()).trim(); assert.match(code, /^T-/); await shot(A, 'admin'); await btn(A, 'Done').click();
   });
   await step('E02', 'the teacher uses the code and creates a class', async () => {
     T = await person('teacher'); await signIn(T, 'teacher'); await h1(T, 'Join your class'); await look(T, 'join'); assert.deepEqual(wideBad, []); await T.setViewportSize({ width: 1440, height: 900 }); await T.getByLabel('Class code').fill(code); await btn(T, 'Join').click(); await h1(T, 'Create a class'); await T.getByLabel('Name of the class').fill('Robotika 3.A'); await btn(T, 'Create').click(); await h1(T, 'Robotika 3.A');
@@ -114,7 +116,7 @@ try {
     const Y = await person('new'); for (const lang of ['sl', 'en']) { await Y.goto(S); await Y.evaluate(l => App.setLang(l), lang); await Y.reload(); await Y.locator('.login').waitFor(); await look(Y, lang + '-sign-in'); await Y.goto(base + 'privacy.html'); await look(Y, lang + '-privacy'); } await X.reload(); await btn(X, 'For schools: trial and licences').click(); await look(X, 'request'); assert.deepEqual(wideBad, []);
   });
   await step('E15', 'the licence ends: no new student or class, old work stays readable, clear text for the teacher', async () => {
-    for (const p of [A, T, N]) await p.setViewportSize({ width: 1440, height: 900 }); const add = async n => { await go(T, '#/t/settings'); await btn(T, 'New class').click(); await T.locator('dialog').getByLabel('Name of the class').fill(n); await T.locator('dialog').getByRole('button', { name: 'Create' }).click(); }; await add('Robotika 3.B'); await h1(T, /Robotika 3.B/); await T.locator('h1 select').selectOption({ label: 'Robotika 3.A' }); await go(A, '#/a/licences'); await A.getByRole('row', { name: new RegExp('Šola ' + run) }).getByRole('button', { name: /^Edit/ }).click(); await A.getByLabel('From').fill('2026-01-01'); await A.getByLabel('Until').fill(new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10)); await btn(A, 'Save').click(); await A.getByRole('row', { name: /Ended/ }).waitFor();
+    for (const p of [A, T, N]) await p.setViewportSize({ width: 1440, height: 900 }); const add = async n => { await go(T, '#/t/settings'); await btn(T, 'New class').click(); await T.locator('dialog').getByLabel('Name of the class').fill(n); await T.locator('dialog').getByRole('button', { name: 'Create' }).click(); }; await add('Robotika 3.B'); await h1(T, /Robotika 3.B/); await T.locator('h1 select').selectOption({ label: 'Robotika 3.A' }); await go(A, '#/a/licences'); await A.getByRole('row', { name: new RegExp('^Šola ' + run) }).getByRole('button', { name: /^Edit/ }).click(); await A.getByLabel('From').fill('2026-01-01'); await A.getByLabel('Until').fill(new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10)); await btn(A, 'Save').click(); await A.getByRole('row', { name: /Ended/ }).waitFor();
     await go(T, '#/t/home'); await shot(T, 'ended'); await T.getByRole('status').getByText(/licence of this school has ended|Without a licence/).waitFor(); expected++; await add('C'); await T.locator('dialog .err').filter({ hasText: /\w/ }).waitFor(); await btn(T, 'Cancel').click();
     await refused('Your school has no valid licence.'); await X.waitForTimeout(300); expected--; await go(N, '#/s/home'); await block(N, 'Done').getByText('9/10').waitFor(); await go(T, '#/t/students'); await T.getByRole('link', { name: /9 of 10/ }).waitFor();
   });
@@ -122,7 +124,7 @@ try {
     const B = await person('boss'); await B.goto(S); await btn(B, 'For schools: trial and licences').click(); await B.getByLabel('Name', { exact: true }).fill('Boss'); await B.getByLabel('School', { exact: true }).fill('Trial ' + run); await B.getByLabel('School e-mail').fill('boss@gmail.com'); expected++; await btn(B, 'Send').click(); await text(B, 'Use your school e-mail address.'); await B.waitForTimeout(200); expected--;
     await B.getByLabel('School e-mail').fill(mail('boss')); await btn(B, 'Send').click(); await h1(B, 'Sent'); await shot(B, 'request-sent');
     const yes = async n => { await go(A, '#/a/licences'); await shot(A, 'requests'); await btn(A, 'Approve: Trial ' + run).click(); if (n) assert.equal(await A.locator('dialog').getByLabel('Students').inputValue(), n); await shot(A, 'approve'); await A.locator('dialog').getByRole('button', { name: 'Approve' }).click(); await A.getByRole('heading', { name: 'Approved' }).waitFor(); await btn(A, 'Done').click(); };
-    await yes('15'); const row = A.getByRole('row', { name: new RegExp('Trial ' + run) }); assert.match(await row.innerText(), /0 of 15[\s\S]*Active/); await signIn(B, 'boss'); await h1(B, 'Create a class'); await B.getByLabel('Name of the class').fill('T1'); await btn(B, 'Create').click(); await h1(B, 'T1');
+    await yes('15'); const row = A.getByRole('row', { name: new RegExp('^Trial ' + run) }); assert.match(await row.innerText(), /0 of 15[\s\S]*Active/); await signIn(B, 'boss'); await h1(B, 'Create a class'); await B.getByLabel('Name of the class').fill('T1'); await btn(B, 'Create').click(); await h1(B, 'T1');
     const add = async () => { await go(B, '#/t/settings'); await btn(B, 'New class').click(); await B.locator('dialog').getByLabel('Name of the class').fill('T2'); await B.locator('dialog').getByRole('button', { name: 'Create' }).click(); }; expected++; await add(); await B.locator('dialog').getByText('The free trial has 1 class.').waitFor(); await B.waitForTimeout(200); expected--;
     await go(B, '#/t/profile'); await block(B, 'Licence').getByText('Free trial, until').waitFor(); await shot(B, 'trial-profile'); await btn(B, 'Order licences').click(); assert.equal(await B.getByLabel('School e-mail').inputValue(), mail('boss')); await B.getByLabel('Students').fill('40'); await btn(B, 'Send').click(); await h1(B, 'Sent'); await btn(B, 'Back').click(); await h1(B, 'Profile'); await yes('40'); assert.match(await row.innerText(), /0 of 40/); await add(); await h1(B, 'T2');
     for (const l of ['sl', 'en']) { await A.evaluate(l => App.setLang(l), l); await A.evaluate(() => App.go()); await look(A, l + '-a-schools'); await B.evaluate(l => App.setLang(l), l); await B.goto(S + '#/t/profile'); await B.evaluate(() => App.go()); await look(B, l + '-t-licence'); } assert.deepEqual(wideBad, []);
@@ -139,6 +141,17 @@ try {
     await P.reload(); await h1(P, 'Choose a password'); const n = P.getByLabel('New password'); await n.fill('short'); await btn(P, 'Save').click(); await tell('The password needs at least 10 characters.'); await n.fill('1234567890'); await btn(P, 'Save').click(); await tell('This password is too easy to guess.'); await n.fill(NEXT); await btn(P, 'Save').click(); await h1(P, /^Hi, /);
     await go(P, '#/s/profile'); await btn(P, 'Change password').click(); const d = P.locator('dialog'); await d.waitFor(); await shot(P, 'password-change'); await d.getByLabel('Code from the e-mail').fill(await code()); await d.getByLabel('New password').fill(LAST); await btn(d, 'Save').click(); await text(P, 'Saved.');
     await out(P); await P.getByLabel('E-mail').fill(mail('nika')); expected++; await tryIt(NEXT); await tell('E-mail or password is wrong.'); await P.waitForTimeout(200); expected--; await tryIt(LAST); await h1(P, /^Hi, /); assert.deepEqual(wideBad, []); await P.context().close();
+  });
+  await step('E20', 'the page of the administrator: not linked, only with the phone, every change is in the history', async () => {
+    for (const p of [T, N]) assert.equal(await p.evaluate(() => document.documentElement.outerHTML.includes('admin.html')), false);
+    const past = block(A, 'History'); await go(A, '#/a/licences'); await past.getByText('New: School Šola ' + run).waitFor(); const row = A.getByRole('row', { name: new RegExp('^Šola ' + run) }); await past.getByText(mail('admin')).first().waitFor();
+    for (const l of ['sl', 'en']) { await A.evaluate(l => App.setLang(l), l); await A.evaluate(() => App.go()); await look(A, l + '-a-history'); } assert(await row.count() > 0);
+    const P = await person('stranger'); await signIn(P, 'teacher', ADM); await P.getByText('This page is only for the administrator.').waitFor(); await P.context().close();
+    // the right password alone opens nothing, also not past the page
+    const Q = await person('second admin'); await signIn(Q, 'admin', ADM); await h1(Q, 'Second step'); assert.equal(await Q.locator('.secret').count(), 0); await look(Q, 'admin-code');
+    expected++; for (const f of ['admin_overview', 'admin_requests', 'admin_history', 'delete_me']) assert.match(await Q.evaluate(async f => ((await App.schoolClient().rpc(f)).error || {}).message || 'open', f), /administrator|phone/);
+    await Q.getByLabel('Code from the phone').fill(totp(phone) === '000000' ? '111111' : '000000'); await btn(Q, 'Next').click(); await Q.locator('.err').filter({ hasText: 'This code is wrong.' }).waitFor(); await Q.waitForTimeout(200); expected--;
+    await phoneStep(Q); await h1(Q, 'Licences'); await Q.goto('about:blank'); await Q.goto(ADM + '#/t/home'); await h1(Q, 'Licences'); await Q.context().close(); assert.deepEqual(wideBad, []);
   });
 } catch (e) { if (!failed) { failed++; console.log('FAIL', e.stack); } } finally {
   const left = []; const tidy = async (what, f) => { try { await f(); } catch (e) { left.push(`${what}: ${e.message}`); } };

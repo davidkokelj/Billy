@@ -19,6 +19,10 @@
     login: (email, password) => run(() => db().auth.signInWithPassword({ email, password })),
     // the same password again is fine
     setPassword: async password => { try { await run(() => db().auth.updateUser({ password })); } catch (e) { if (e.code !== 'same_password') throw e; } if (me) me.password = true; },
+    // the second step: a code from an app on the phone. state: 'new' no phone yet, 'code' the code is missing, 'ok'
+    second: async () => { const f = (await run(() => db().auth.mfa.listFactors())).totp, l = await run(() => db().auth.mfa.getAuthenticatorAssuranceLevel()); return { id: f[0] && f[0].id, state: !f.length ? 'new' : l.currentLevel === 'aal2' ? 'ok' : 'code' }; },
+    newPhone: async () => { for (const f of (await run(() => db().auth.mfa.listFactors())).all) if (f.status !== 'verified') await run(() => db().auth.mfa.unenroll({ factorId: f.id })); return run(() => db().auth.mfa.enroll({ factorType: 'totp', issuer: 'RoboDisce', friendlyName: 'phone' })); },
+    phoneCode: (factorId, code) => run(() => db().auth.mfa.challengeAndVerify({ factorId, code })),
     provider: kind => run(() => db().auth.signInWithOAuth({ provider: PROVIDER[kind], options: { redirectTo: back(), scopes: 'email' } })),
     connect: kind => run(() => db().auth.linkIdentity({ provider: PROVIDER[kind], options: { redirectTo: back(), scopes: 'email' } })),
     ways: async () => { const r = await run(() => db().auth.getUserIdentities()); return r.identities.map(i => (i.provider === 'azure' ? 'microsoft' : i.provider)); },
@@ -69,7 +73,7 @@
     saveTask: async (title, definition) => (await run(() => db().from('tasks').insert({ title, definition }).select('id')))[0].id,
     assign: v => rpc('assign', v),
     // ---------- administrator ----------
-    schools: () => rpc('admin_overview'), saveSchool: (school_name, school) => rpc('admin_save_school', { school_name, school: school || null }), saveLicence: v => rpc('admin_save_licence', v),
+    schools: () => rpc('admin_overview'), history: () => rpc('admin_history'), saveSchool: (school_name, school) => rpc('admin_save_school', { school_name, school: school || null }), saveLicence: v => rpc('admin_save_licence', v),
     newTeacherCode: school => rpc('admin_teacher_code', { school, uses: 1 }), removeTeacher: teacher => rpc('admin_remove_teacher', { teacher }),
     requests: () => rpc('admin_requests'), approve: v => rpc('admin_approve', v), decline: request => rpc('admin_decline', { request }), saveDomains: (school, list) => rpc('admin_save_domains', { school, list }), removeAccount: person => rpc('admin_remove_account', { person }),
 

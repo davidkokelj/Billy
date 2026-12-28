@@ -65,7 +65,8 @@ It works for hours. You can close nothing and do nothing.
 
 ## 5 Try it
 
-1. Open the address from the last message and sign in with your `ADMIN_EMAIL`. You are the administrator.
+1. The last message shows two addresses. Open the one that ends with `/admin.html`: it is only for you, no page links to it. Choose **First time here**, your `ADMIN_EMAIL`, the code from the e-mail. Do this right away.
+   **Second step:** scan the picture with an authenticator app (for example Google Authenticator) and type the code it shows. Write the key under the picture on paper and keep it safe: with it you can set up a new phone. Then choose a password.
 2. **Licences > New school:** your school, 100 students, until 31 August 2027, "Beta, free". Then **Teacher code**.
 3. In another browser, sign in with another e-mail and type the teacher code. Create a class, copy the invite link.
 4. In a third browser (or your phone) open the link as a student. Do the task, hand it in, and give points as the teacher.

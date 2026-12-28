@@ -2,7 +2,7 @@
 name: School
 on:
   push:
-    paths: ['supabase/**', 'js/**', 'css/**', 'tasks/**', 'tests/**', 'tools/**', 'school.html', 'app.html', 'package.json', '.github/workflows/school.yml']
+    paths: ['supabase/**', 'js/**', 'css/**', 'tasks/**', 'tests/**', 'tools/**', 'school.html', 'admin.html', 'app.html', 'package.json', '.github/workflows/school.yml']
   workflow_dispatch:
 permissions:
   contents: read

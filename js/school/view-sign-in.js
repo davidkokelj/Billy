@@ -23,8 +23,15 @@
     show(mini(h('h1', {}, t('choosePassword')), f, h('button', { type: 'button', class: 'link', onclick: () => App.signOut() }, t('signOut')))); p.el.focus();
   };
 
+  // only the administrator: a code from an app on the phone. made = { id, totp } when the phone is new
+  App.Views.second = (show, id, made, done) => {
+    const e = h('p', { class: 'err', role: 'alert' }), c = field(t('phoneCode'), { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, class: 'code' }), b = button(t('next'), null, { kind: 'pri', type: 'submit' }), f = h('form', { class: 'f340', novalidate: true }, c.box, e, b);
+    f.addEventListener('submit', ev => { ev.preventDefault(); e.textContent = ''; const v = c.el.value.replace(/\D/g, ''); if (v.length !== 6) { e.textContent = t('ePhone'); c.el.focus(); return; } busy(b, async () => { await App.School.phoneCode(id, v); await done(); }, x => { e.textContent = x; c.el.select(); }); });
+    show(mini(h('h1', {}, t('secondStep')), made ? [h('p', {}, t('scan')), h('img', { class: 'qr', src: made.totp.qr_code, alt: '' }), h('p', { class: 'secret' }, made.totp.secret), h('p', { class: 'grey' }, t('keepKey'))] : null, f, h('button', { type: 'button', class: 'link', onclick: () => App.signOut() }, t('signOut')))); c.el.focus();
+  };
+
   App.Views.signIn = (show, done, text) => {
-    const ways = (App.SchoolConfig && App.SchoolConfig.signIn) || [];
+    const ways = ((App.SchoolConfig && App.SchoolConfig.signIn) || []).filter(k => !App.adminPage || k === 'email');
     const err = h('p', { class: 'err', role: 'alert' }, text), bad = x => { err.textContent = x; };
     const way = (kind, label, pic, fn) => { const b = h('button', { type: 'button', class: 'btn way' }, pic, label); b.addEventListener('click', () => busy(b, fn, bad)); return ways.includes(kind) ? b : null; };
     const leaving = () => { try { sessionStorage.setItem('robodisce.signing', '1'); } catch (e) { /* off */ } };   // so an invite link still works without a question
@@ -32,7 +39,7 @@
       way('microsoft', t('withMicrosoft'), img('img/school/ms-symbollockup_mssymbol_19.svg', 19), () => { leaving(); return App.School.provider('microsoft'); }),
       way('google', t('withGoogle'), img('img/school/google-g.png', 24), () => { leaving(); return App.School.provider('google'); }),
       ways.includes('email') ? login() : null, ways.length ? null : h('p', {}, t('eNoServer')), err,
-      ways.length ? h('button', { type: 'button', class: 'link', onclick: () => App.Views.request(show, start) }, t('forSchools')) : null,
+      ways.length && !App.adminPage ? h('button', { type: 'button', class: 'link', onclick: () => App.Views.request(show, start) }, t('forSchools')) : null,
       h('a', { class: 'link', href: 'privacy.html' }, t('privacy')))), h('div', { class: 'pic' }, clip(true))));
 
     function login() {

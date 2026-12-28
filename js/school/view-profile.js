@@ -25,7 +25,7 @@
   function language() {
     const f = field(t('language'), { options: [['en', 'English'], ['sl', 'Slovenščina']], value: App.lang });
     f.el.addEventListener('change', () => App.UI.busy(f.el, async () => { const v = f.el.value; await S().saveProfile({ locale: v }); App.setLang(v); App.go(); }));
-    return h('div', {}, h('h2', { style: 'padding-bottom:16px' }, f.box.firstChild), f.el, h('div', { class: 'stay' }, h('span', { class: 'grow', style: 'font-weight:500' }, t('stay')), toggle(t('stay'), App.schoolStay(), async v => { App.schoolStay(v); })));
+    return h('div', {}, h('h2', { style: 'padding-bottom:16px' }, f.box.firstChild), f.el, App.adminPage ? null : h('div', { class: 'stay' }, h('span', { class: 'grow', style: 'font-weight:500' }, t('stay')), toggle(t('stay'), App.schoolStay(), async v => { App.schoolStay(v); })));
   }
   // a code by e-mail first: somebody at an open computer can't take the account
   async function change() {

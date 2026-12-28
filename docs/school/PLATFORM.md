@@ -108,7 +108,7 @@ Opened with the name at the top right: photo, language, ways to sign in, sign ou
 
 ### 13 Licences (`screens/AdminLicences.html`)
 ![Licences](img/AdminLicences.png)
-Only for David (`ADMIN_EMAIL`). Add a school, seats, end date, switch a licence on or off, make a teacher code, remove a teacher (Edit shows the teachers of the school). Also here: the e-mail addresses of the school, requests for a trial or licences with **Approve** and **Decline**, and accounts that are in no class. How a licence works: `PROVIDERS.md`. The name at the top right opens the same profile screen as for a teacher.
+Only for David (`ADMIN_EMAIL`), on an own page: `admin.html`. No other page links to it. After the sign-in it asks for a code from an app on the phone. **History** shows who changed which licence, when, from what to what. Add a school, seats, end date, switch a licence on or off, make a teacher code, remove a teacher (Edit shows the teachers of the school). Also here: the e-mail addresses of the school, requests for a trial or licences with **Approve** and **Decline**, and accounts that are in no class. How a licence works: `PROVIDERS.md`. The name at the top right opens the same profile screen as for a teacher.
 
 ## Tests
 A test is a task with a time limit, one attempt and no Check button. The server starts and stops the time. It is not an exam with supervision: nobody sees what else is open on the computer. Say this to teachers.
