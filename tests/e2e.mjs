@@ -69,7 +69,7 @@ try {
     await go(T, '#/t/new'); await T.locator('label.pc', { hasText: 'Three parts into the bin' }).click(); await shot(T, 'new'); await btn(T, 'Give to class').click(); await h1(T, 'Robotika 3.A'); await T.getByText('Three parts into the bin').first().waitFor();
     await go(N, '#/s/home'); await block(N, 'Next task').getByText('Three parts into the bin').waitFor(); await shot(N, 'home-first'); task = (await ok(admin.from('assignments').select('id').eq('class_id', cls)))[0].id;
   });
-  await step('E06', 'the student changes the program in ArmCtrl, "Saved" appears', async () => { await N.getByRole('link', { name: 'Open task' }).click(); await arm(N); assert(N.url().includes('app.html?task=' + task)); await write(N, { src: (await src(N)).replace(/END\s*$/, "' marker nika\nEND\n") }); await saved(N); await shot(N, 'task'); });
+  await step('E06', 'the student changes the program in ArmCtrl, "Saved" appears', async () => { await N.getByRole('link', { name: 'Open task' }).click(); await arm(N); assert(N.url().replace('/app?', '/app.html?').includes('app.html?task=' + task)); await write(N, { src: (await src(N)).replace(/END\s*$/, "' marker nika\nEND\n") }); await saved(N); await shot(N, 'task'); });
   let N2;
   await step('E07', 'the same student goes on in a second browser', async () => { N2 = await person('nika 2'); await signIn(N2, 'nika'); await h1(N2, /^Hi, /); await N2.getByRole('link', { name: 'Open task' }).click(); await arm(N2); assert.match(await src(N2), /marker nika/); await N2.context().close(); });
   await step('E08', 'another student at the same computer does not see the program; after signing in again it is there', async () => {

@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "robodisce",
+  "main": "server/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist-web"
+  },
+  "triggers": {
+    "crons": [
+      "17 4 * * *"
+    ]
+  },
+  "vars": {
+    "SUPABASE_URL": "https://qgghdebpnvscsvoggmti.supabase.co",
+    "SUPABASE_KEY": "sb_publishable_qYj8320UKQcUVk26tbdopw_fh6symYX"
+  }
+}

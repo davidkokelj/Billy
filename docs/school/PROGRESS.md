@@ -4,7 +4,7 @@
 |---|---|
 | 0 Start | done |
 | 1 Task mode | done |
-| 2 Server | database test passed in the GitHub Action. `npm run setup`: blocked by David, keys are missing in `.env.setup` (exit code 2) |
+| 2 Server | database test passed in the GitHub Action. `npm run setup` done on 2026-12-28: the database is in Frankfurt |
 | 3 Frame, sign-in, joining | done |
 | 4 Student | done |
 | 5 ArmCtrl with the server | done |
@@ -14,7 +14,7 @@
 | 9 Six tasks | done, every solution ran to its end in the simulator |
 | 10 Browser round | done: E01 to E16, plus E17 (trial and order) and E18 (shared computers) |
 | 11 Compare and polish | done, list below |
-| 12 Attack, publish, hand over | attack done, list below. Publishing: blocked by David, see step 2 |
+| 12 Attack, publish, hand over | attack done, list below. Online since 2026-12-28: https://robodisce.armctrl.workers.dev/school.html, E01 to E20 passed there |
 | 13 Accounts only with a licence, free trial, orders (David, 2026-12-28) | done, `PROVIDERS.md` |
 
 ## Next (David, 2026-12-28), details in `NEXT.md`
@@ -85,5 +85,5 @@ Tests for this: `tests/accounts.test.mjs` (`npm run test:accounts`), E17, E18.
 - The administrator has an own profile, `#/a/profile`.
 
 ## Open for David
-- Put the keys into `.env.setup`: `SUPABASE_ACCESS_TOKEN`, `CLOUDFLARE_API_TOKEN`, `ADMIN_EMAIL`, and for the codes by e-mail `SMTP_USER` and `SMTP_PASS`. Then `npm run setup`.
+- Sign in once at `admin.html` with `ADMIN_EMAIL` and set up the phone. This also shows if the codes by e-mail arrive (the tests send no mail).
 - `privacy.html` is a draft. A lawyer must read it, and it needs an e-mail address as contact.
