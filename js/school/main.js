@@ -1,7 +1,7 @@
 // Start and router of the classroom. Checks the role before anything is drawn; the database checks again.
 'use strict';
 (function () {
-  const S = App.School, V = App.Views, UI = App.UI, { h, note } = UI, root = document.getElementById('app'), CODE = 'robodisce.join', t = (...a) => App.t(...a);
+  const S = App.School, V = App.Views, UI = App.UI, { h, note } = UI, root = document.getElementById('app'), CODE = 'robodisce.join', NEW = 'robodisce.newpass', t = (...a) => App.t(...a);
   const ss = { get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* off */ } } };
   const show = el => { root.replaceChildren(el); window.scrollTo(0, 0); };
   let ready = false, run = 0;
@@ -44,10 +44,10 @@
 
   // after every sign-in: account, kept code, invitations, page. area = where to go first
   App.begin = async (area, fresh) => {
-    ready = false; run++; fresh = fresh || ss.get('robodisce.signing') === '1'; ss.set('robodisce.signing', null);
+    ready = false; run++; fresh = fresh || ss.get('robodisce.signing') === '1' || ss.get(NEW) === '1'; ss.set('robodisce.signing', null);
     try {
       if (!(await S.session())) { signIn(); return; }
-      await S.start(); App.setLang(S.me.locale || App.lang); if (!S.me.locale) S.saveProfile({ locale: App.lang }).catch(() => {});
+      await S.start(); App.setLang(S.me.locale || App.lang); if (S.me.password === false || ss.get(NEW) === '1') { V.password(show, S.me.email, () => { ss.set(NEW, null); return App.begin(area, fresh); }); return; } if (!S.me.locale) S.saveProfile({ locale: App.lang }).catch(() => {});
       S.photo().then(p => { if (p && !UI.myPhoto) { UI.myPhoto = p; const a = root.querySelector('.acc .av'); if (a) a.replaceWith(UI.avatar('', '', p)); } }).catch(() => {});
       let code = ss.get(CODE), bad = null;
       // somebody who was already signed in only clicked a link: ask first, then act
@@ -64,7 +64,7 @@
       await App.go();
     } catch (e) { if (e.refused) signIn(App.errText(e)); else problem(e, () => App.begin(area, fresh)); }
   };
-  function signIn(bad) { root.removeAttribute('data-page'); document.title = 'RoboDisce'; UI.myPhoto = null; V.signIn(show, () => App.begin(null, true), bad); }
+  function signIn(bad) { root.removeAttribute('data-page'); document.title = 'RoboDisce'; UI.myPhoto = null; V.signIn(show, code => { ss.set(NEW, code ? '1' : null); return App.begin(null, true); }, bad); }
 
   // sign out: nothing of this person stays in the browser, but unsent work is not thrown away silently
   App.leaveBrowser = async () => { const id = S.me && S.me.id; ready = false; await S.signOut(); if (id) await S.forget(id); history.replaceState(null, '', location.pathname); signIn(); };

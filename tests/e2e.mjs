@@ -1,4 +1,4 @@
-// node tests/e2e.mjs --local | --cloud      The whole way through the classroom in a real browser, E01 to E16 (docs/school/PLAN.md, step 10), E17 free trial and order, E18 shared computers.
+// node tests/e2e.mjs --local | --cloud      The whole way through the classroom in a real browser, E01 to E16 (docs/school/PLAN.md, step 10), E17 free trial and order, E18 shared computers, E19 passwords.
 // Accounts end with .e2e.robodisce.test, no mail is sent: only refused addresses ask the server for a code. Everything this run makes is deleted at the end, also after an error. SHOTS=<folder> saves pictures.
 import { createClient } from '@supabase/supabase-js'; import { chromium } from 'playwright'; import { spawn } from 'node:child_process'; import { readFileSync } from 'node:fs'; import { createServer } from 'node:net'; import { fileURLToPath } from 'node:url'; import assert from 'node:assert/strict';
 import { localStatus, cloudStatus } from '../tools/local.mjs';
@@ -22,9 +22,12 @@ async function person(name, ctx, askServer) {
   if (!askServer) await p.route('**/auth/v1/otp*', r => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization, apikey, content-type, x-client-info, x-supabase-api-version' }, json: {} }));
   return p;
 }
+// the first time with a code and a new password, later with the password
+const PASS = 'Robot-' + run + '-arm', hasPass = new Set();
 async function signIn(p, name, url = S) {
-  await p.goto(url); await p.getByRole('button', { name: 'Sign in with e-mail' }).click(); await p.getByLabel('E-mail').fill(mail(name)); await p.getByRole('button', { name: 'Send code' }).click(); const f = p.getByLabel('Code from the e-mail'); await f.waitFor();
-  const d = await ok(admin.auth.admin.generateLink({ type: 'magiclink', email: mail(name) })); ids[name] = d.user.id; await f.fill(d.properties.email_otp); await p.getByRole('button', { name: 'Sign in', exact: true }).click(); await f.waitFor({ state: 'detached' });
+  if (hasPass.has(name)) { await p.goto(url); await p.getByLabel('E-mail').fill(mail(name)); await p.getByLabel('Password').fill(PASS); await btn(p, 'Sign in').click(); await p.getByLabel('Password').waitFor({ state: 'detached' }); return; }
+  await p.goto(url); await btn(p, 'First time here').click(); await p.getByLabel('E-mail').fill(mail(name)); await p.getByRole('button', { name: 'Send code' }).click(); const f = p.getByLabel('Code from the e-mail'); await f.waitFor();
+  const d = await ok(admin.auth.admin.generateLink({ type: 'magiclink', email: mail(name) })); ids[name] = d.user.id; await f.fill(d.properties.email_otp); await btn(p, 'Next').click(); await h1(p, 'Choose a password'); await p.getByLabel('New password').fill(PASS); await btn(p, 'Save').click(); await p.getByLabel('New password').waitFor({ state: 'detached' }); hasPass.add(name);
 }
 const h1 = (p, t) => p.getByRole('heading', { level: 1, name: t }).waitFor(), text = (p, t) => p.getByText(t).filter({ visible: true }).first().waitFor(), block = (p, n) => p.getByRole('region', { name: n, exact: true });
 const go = async (p, hash) => { await p.goto(S + hash); await p.reload(); await p.locator('.shell').waitFor(); }, btn = (p, n) => p.getByRole('button', { name: n, exact: true });
@@ -32,7 +35,7 @@ const arm = p => p.waitForFunction(() => typeof App !== 'undefined' && App.state
 // the program of the task in the simulator: read it, or change it like the editor does
 const src = p => p.evaluate(async () => (await App.Programs.list()).find(x => x.name === App.Control.getProgram().name).src);
 const write = (p, w) => p.evaluate(async w => { const g = App.Control.getProgram(), r = (await App.Programs.list()).find(x => x.id === g.id); await App.Programs.put(Object.assign({}, r, { src: w.src, pos: w.pos || r.pos })); }, w);
-const out = async p => { await p.goto(S + '#/s/profile'); await p.reload(); await btn(p, 'Sign out').click(); await btn(p, 'Sign in with e-mail').waitFor(); };
+const out = async p => { await p.goto(S + '#/s/profile'); await p.reload(); await btn(p, 'Sign out').click(); await btn(p, 'First time here').waitFor(); };
 async function handIn(p) { await p.locator('#tkHand').click(); await p.locator('#modal').getByRole('button', { name: 'Hand in', exact: true }).click(); await text(p, 'Handed in.'); }
 const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` }); };
 
@@ -43,7 +46,7 @@ async function step(id, what, fn) { const n = problems.length, t = Date.now(); t
 const wide = p => p.evaluate(() => { const w = document.documentElement.clientWidth; return document.documentElement.scrollWidth > w + 1 ? [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > w + 1 && !e.closest('.box')).slice(0, 3).map(e => e.tagName + '.' + e.className).join(' ') || 'page' : ''; });
 const wideBad = []; const look = async (p, name) => { for (const w of [390, 768, 1440, 1920]) { await p.setViewportSize({ width: w, height: w === 390 ? 844 : w === 768 ? 1024 : w === 1440 ? 900 : 1080 }); await p.waitForTimeout(120); const x = await wide(p); if (x) wideBad.push(`${name} ${w}: ${x}`); await shot(p, `${name}-${w}`); } };
 // Supabase itself asks our database here; the address gets no code and no account
-const refused = async t => { await X.goto(S); await X.reload(); await btn(X, 'Sign in with e-mail').click(); await X.getByLabel('E-mail').fill(mail('third')); await btn(X, 'Send code').click(); await X.locator('.err').filter({ hasText: t }).waitFor(); assert.equal(await X.getByLabel('Code from the e-mail').count(), 0); };
+const refused = async t => { await X.goto(S); await X.reload(); await btn(X, 'First time here').click(); await X.getByLabel('E-mail').fill(mail('third')); await btn(X, 'Send code').click(); await X.locator('.err').filter({ hasText: t }).waitFor(); assert.equal(await X.getByLabel('Code from the e-mail').count(), 0); };
 let A, T, N, L, X, code, link, task, cls, sub;
 try {
   await ok(admin.from('admin_emails').insert({ email: mail('admin') }));
@@ -126,8 +129,16 @@ try {
   });
   await step('E18', 'shared computers: signing out ends every tab and "Stay signed in"; a link asks before it acts', async () => {
     await go(N, '#/s/home'); const [tab] = await Promise.all([N.context().waitForEvent('page'), N.evaluate(() => { window.open(location.href); })]); await h1(tab, /^Hi, /); await N.goto(`${S}?join=ZZZ-999`); await h1(N, 'Join your class'); await N.getByText('ZZZ-999').waitFor(); await btn(N, 'No').click(); await h1(N, /^Hi, /);
-    await go(N, '#/s/profile'); await N.getByRole('switch', { name: 'Stay signed in' }).click(); await out(N); await btn(tab, 'Sign in with e-mail').waitFor(); await tab.reload(); await btn(tab, 'Sign in with e-mail').waitFor(); assert.equal(await N.evaluate(() => localStorage.getItem('robodisce.stay')), null);
+    await go(N, '#/s/profile'); await N.getByRole('switch', { name: 'Stay signed in' }).click(); await out(N); await btn(tab, 'First time here').waitFor(); await tab.reload(); await btn(tab, 'First time here').waitFor(); assert.equal(await N.evaluate(() => localStorage.getItem('robodisce.stay')), null);
     assert.equal(await tab.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(k => k === 'robodisce.session').length), 0);
+  });
+  await step('E19', 'passwords: a wrong one, a forgotten one, a new one on the profile', async () => {
+    const P = await person('password'), tell = t => P.locator('.err').filter({ hasText: t }).waitFor(), tryIt = async pw => { await P.getByLabel('Password').fill(pw); await btn(P, 'Sign in').click(); }, code = async () => (await ok(admin.auth.admin.generateLink({ type: 'magiclink', email: mail('nika') }))).properties.email_otp, NEXT = PASS + '-2', LAST = PASS + '-3';
+    await P.goto(S); await look(P, 'password-in'); await P.getByLabel('E-mail').fill(mail('nika')); expected++; await tryIt('not-my-password'); await tell('E-mail or password is wrong.'); await P.waitForTimeout(200); expected--;
+    await btn(P, 'Forgotten password').click(); await h1(P, 'Forgotten password'); assert.equal(await P.getByLabel('E-mail').inputValue(), mail('nika')); await btn(P, 'Send code').click(); await P.getByLabel('Code from the e-mail').fill(await code()); await btn(P, 'Next').click(); await h1(P, 'Choose a password'); await look(P, 'password-new');
+    await P.reload(); await h1(P, 'Choose a password'); const n = P.getByLabel('New password'); await n.fill('short'); await btn(P, 'Save').click(); await tell('The password needs at least 10 characters.'); await n.fill('1234567890'); await btn(P, 'Save').click(); await tell('This password is too easy to guess.'); await n.fill(NEXT); await btn(P, 'Save').click(); await h1(P, /^Hi, /);
+    await go(P, '#/s/profile'); await btn(P, 'Change password').click(); const d = P.locator('dialog'); await d.waitFor(); await shot(P, 'password-change'); await d.getByLabel('Code from the e-mail').fill(await code()); await d.getByLabel('New password').fill(LAST); await btn(d, 'Save').click(); await text(P, 'Saved.');
+    await out(P); await P.getByLabel('E-mail').fill(mail('nika')); expected++; await tryIt(NEXT); await tell('E-mail or password is wrong.'); await P.waitForTimeout(200); expected--; await tryIt(LAST); await h1(P, /^Hi, /); assert.deepEqual(wideBad, []); await P.context().close();
   });
 } catch (e) { if (!failed) { failed++; console.log('FAIL', e.stack); } } finally {
   const left = []; const tidy = async (what, f) => { try { await f(); } catch (e) { left.push(`${what}: ${e.message}`); } };

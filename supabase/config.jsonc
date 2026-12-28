@@ -17,12 +17,13 @@
     "enable_signup": true,
     "enable_anonymous_sign_ins": false,
     "enable_manual_linking": true,
+    "minimum_password_length": 10,
     // a whole class sits behind one address of the school, so 30 sign-ins in 5 minutes are not enough
     "rate_limit": { "email_sent": 200, "sign_in_sign_ups": 200, "token_verifications": 200, "token_refresh": 500 },
     // no account without a place in the licence of a school
     "hook": { "before_user_created": { "enabled": true, "uri": "pg-functions://postgres/public/before_user_created" } },
     "email": {
-      "enabled": true, "enable_confirmations": true, "max_frequency": "20s", "otp_length": 6, "otp_expiry": 900,
+      "enabled": true, "enable_confirmations": true, "secure_password_change": true, "max_frequency": "20s", "otp_length": 6, "otp_expiry": 900,
       "template": {
         "magic_link": { "subject": "RoboDisce: {{ .Token }}", "content_path": "./supabase/templates/code.html" },
         "confirmation": { "subject": "RoboDisce: {{ .Token }}", "content_path": "./supabase/templates/code.html" }

@@ -16,6 +16,9 @@
     session: async () => { const r = await db().auth.getSession(); return r.data.session; },
     sendCode: email => run(() => db().auth.signInWithOtp({ email })),
     verify: (email, token) => run(() => db().auth.verifyOtp({ email, token, type: 'email' })),
+    login: (email, password) => run(() => db().auth.signInWithPassword({ email, password })),
+    // the same password again is fine
+    setPassword: async password => { try { await run(() => db().auth.updateUser({ password })); } catch (e) { if (e.code !== 'same_password') throw e; } if (me) me.password = true; },
     provider: kind => run(() => db().auth.signInWithOAuth({ provider: PROVIDER[kind], options: { redirectTo: back(), scopes: 'email' } })),
     connect: kind => run(() => db().auth.linkIdentity({ provider: PROVIDER[kind], options: { redirectTo: back(), scopes: 'email' } })),
     ways: async () => { const r = await run(() => db().auth.getUserIdentities()); return r.identities.map(i => (i.provider === 'azure' ? 'microsoft' : i.provider)); },

@@ -1,4 +1,4 @@
-// Sign in: only the ways that really work (App.SchoolConfig.signIn), then the code from the e-mail.
+// Sign in: only the ways that really work (App.SchoolConfig.signIn). E-mail and password; the first time, and after a forgotten password, a code by e-mail comes first.
 'use strict';
 (function () {
   const { h, button, field, icon, logo, clip, busy } = App.UI, t = (...a) => App.t(...a);
@@ -8,31 +8,53 @@
   const img = (src, w) => h('span', { class: 'wi' }, h('img', { src, alt: '', width: w, height: w }));
   const back = fn => h('button', { type: 'button', class: 'link', onclick: fn }, icon('back'), t('back'));
 
+  const ADDRESS = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+  // a new password: the server asks for 10 characters, here the easiest ones are stopped too
+  App.newPassword = email => {
+    const p = field(t('newPassword'), { type: 'password', autocomplete: 'new-password', maxlength: 72 }), hint = h('p', { class: 'grey', id: 'pwHint' }, t('passwordHint')), see = h('input', { type: 'checkbox', id: 'pwSee' }); p.el.setAttribute('aria-describedby', 'pwHint'); see.addEventListener('change', () => { p.el.type = see.checked ? 'text' : 'password'; });
+    const who = h('input', { type: 'email', autocomplete: 'username', value: email, hidden: true, readonly: true, tabindex: '-1' });      // so the browser stores the password with the right address
+    return { el: p.el, box: h('div', { class: 'f' }, who, p.box, hint, h('div', { class: 'ck' }, see, h('label', { for: 'pwSee' }, t('showPassword')))),
+      value: () => { const v = p.el.value, name = email.split('@')[0].toLowerCase(), l = v.toLowerCase(); if (v.length < 10) throw App.UI.fail('eShort'); if (/^\d+$|^(.)\1+$|^(password|passwort|geslo|robodisce|armctrl|qwert[yz]\w*)\d*$/i.test(v) || (name.length > 3 && l.replace(/[\d\W_]+$/, '') === name)) throw App.UI.fail('eEasy'); return v; } };
+  };
+  // after the first code, and after a forgotten password
+  App.Views.password = (show, email, done) => {
+    const p = App.newPassword(email), e = h('p', { class: 'err', role: 'alert' }), b = button(t('save'), null, { kind: 'pri', type: 'submit' }), f = h('form', { class: 'f340', novalidate: true }, p.box, e, b);
+    f.addEventListener('submit', ev => { ev.preventDefault(); e.textContent = ''; busy(b, async () => { await App.School.setPassword(p.value()); await done(); }, x => { e.textContent = x; p.el.focus(); }); });
+    show(mini(h('h1', {}, t('choosePassword')), f, h('button', { type: 'button', class: 'link', onclick: () => App.signOut() }, t('signOut')))); p.el.focus();
+  };
+
   App.Views.signIn = (show, done, text) => {
     const ways = (App.SchoolConfig && App.SchoolConfig.signIn) || [];
     const err = h('p', { class: 'err', role: 'alert' }, text), bad = x => { err.textContent = x; };
-    const way = (kind, label, pic, fn) => { const b = h('button', { type: 'button', class: ways.length > 1 ? 'btn way' : 'btn way pri' }, pic, label); b.addEventListener('click', () => busy(b, fn, bad)); return ways.includes(kind) ? b : null; };
+    const way = (kind, label, pic, fn) => { const b = h('button', { type: 'button', class: 'btn way' }, pic, label); b.addEventListener('click', () => busy(b, fn, bad)); return ways.includes(kind) ? b : null; };
     const leaving = () => { try { sessionStorage.setItem('robodisce.signing', '1'); } catch (e) { /* off */ } };   // so an invite link still works without a question
     const start = () => show(h('div', { class: 'login' }, h('main', { class: 'form' }, h('div', { class: 'f340' }, logo(), h('h1', {}, t('signIn')),
       way('microsoft', t('withMicrosoft'), img('img/school/ms-symbollockup_mssymbol_19.svg', 19), () => { leaving(); return App.School.provider('microsoft'); }),
       way('google', t('withGoogle'), img('img/school/google-g.png', 24), () => { leaving(); return App.School.provider('google'); }),
-      way('email', t('withEmail'), h('span', { class: 'wi' }, icon('mail', 22)), mail), ways.length ? null : h('p', {}, t('eNoServer')), err,
+      ways.includes('email') ? login() : null, ways.length ? null : h('p', {}, t('eNoServer')), err,
       ways.length ? h('button', { type: 'button', class: 'link', onclick: () => App.Views.request(show, start) }, t('forSchools')) : null,
       h('a', { class: 'link', href: 'privacy.html' }, t('privacy')))), h('div', { class: 'pic' }, clip(true))));
 
-    async function mail() {
-      const e = h('p', { class: 'err', role: 'alert' }), m = field(t('email'), { type: 'email', autocomplete: 'email', required: true }), b = button(t('sendCode'), null, { kind: 'pri', type: 'submit' });
+    function login() {
+      const m = field(t('email'), { type: 'email', autocomplete: 'username' }), p = field(t('password'), { type: 'password', autocomplete: 'current-password' }), b = button(t('signIn'), null, { kind: 'pri', type: 'submit' });
+      const f = h('form', { class: 'f340', novalidate: true }, m.box, p.box, b, button(t('firstTime'), async () => mail(t('firstTime'), m.el.value)), h('button', { type: 'button', class: 'link', onclick: () => mail(t('forgotten'), m.el.value) }, t('forgotten')));
+      f.addEventListener('submit', ev => { ev.preventDefault(); err.textContent = ''; const a = m.el.value.trim().toLowerCase(); if (!ADDRESS.test(a)) { bad(t('eMail')); m.el.focus(); return; } if (!p.el.value) { bad(t('eEmpty')); p.el.focus(); return; }
+        busy(b, async () => { await App.School.login(a, p.el.value); await done(); }, x => { bad(x); p.el.select(); }); });
+      return f;
+    }
+    function mail(title, typed) {
+      const e = h('p', { class: 'err', role: 'alert' }), m = field(t('email'), { type: 'email', autocomplete: 'email', required: true, value: typed }), b = button(t('sendCode'), null, { kind: 'pri', type: 'submit' });
       const f = h('form', { class: 'f340', novalidate: true }, m.el.previousSibling, m.el, e, b);
-      f.addEventListener('submit', ev => { ev.preventDefault(); e.textContent = ''; const a = m.el.value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)) { e.textContent = t('eMail'); m.el.focus(); return; } busy(b, async () => { await App.School.sendCode(a); code(a); }, x => { e.textContent = x; }); });
-      show(mini(h('h1', {}, t('signIn')), f, back(start))); m.el.focus();
+      f.addEventListener('submit', ev => { ev.preventDefault(); e.textContent = ''; const a = m.el.value.trim().toLowerCase(); if (!ADDRESS.test(a)) { e.textContent = t('eMail'); m.el.focus(); return; } busy(b, async () => { await App.School.sendCode(a); code(a); }, x => { e.textContent = x; }); });
+      show(mini(h('h1', {}, title), f, back(start))); m.el.focus();
     }
     function code(a) {
-      const e = h('p', { class: 'err', role: 'alert' }), c = field(t('codeFromMail'), { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, class: 'code' }), b = button(t('signIn'), null, { kind: 'pri', type: 'submit' });
+      const e = h('p', { class: 'err', role: 'alert' }), c = field(t('codeFromMail'), { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, class: 'code' }), b = button(t('next'), null, { kind: 'pri', type: 'submit' });
       const f = h('form', { class: 'f340', novalidate: true }, c.el.previousSibling, c.el, e, b);
       f.addEventListener('submit', ev => { ev.preventDefault(); e.textContent = ''; const v = c.el.value.replace(/\D/g, ''); if (v.length !== 6) { e.textContent = t('eMailCode'); c.el.focus(); return; }
-        busy(b, async () => { await App.School.verify(a, v); await done(); }, x => { e.textContent = x === t('eNet') ? x : t('eMailCode'); c.el.select(); }); });
+        busy(b, async () => { await App.School.verify(a, v); await done(true); }, x => { e.textContent = x === t('eNet') ? x : t('eMailCode'); c.el.select(); }); });
       const again = h('button', { type: 'button', class: 'link' }, t('newCode')); again.addEventListener('click', () => busy(again, async () => { e.textContent = ''; await App.School.sendCode(a); App.UI.note(t('checkMail')); }, x => { e.textContent = x; }));
-      show(mini(h('h1', {}, t('checkMail')), f, again, back(start))); c.el.focus();
+      show(mini(h('h1', {}, t('checkMail')), h('p', {}, t('codeSent', { email: a })), f, again, back(start))); c.el.focus();
     }
     start();
   };

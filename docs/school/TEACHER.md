@@ -6,7 +6,7 @@ On the sign-in page choose **For schools: trial and licences** and send the form
 - **Licences:** one place for each student, teachers are free. During the trial you can order on your profile. Everything you made stays.
 
 ## Your first class
-1. Open the RoboDisce website and choose **Sign in with e-mail**. Type the code from the e-mail.
+1. Open the RoboDisce website and choose **First time here**. Type the code from the e-mail, then choose a password. Next time, sign in with your e-mail and the password.
 2. If you got a **teacher code** (it starts with `T-`), type it. It works for one person, for 30 days.
 3. Give your class a name and choose **Create**.
 4. Open **Settings**. Choose **Copy invite link** and send the link to your students, or show them the class code. You can also add their school e-mails.

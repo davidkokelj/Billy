@@ -27,10 +27,16 @@
     f.el.addEventListener('change', () => App.UI.busy(f.el, async () => { const v = f.el.value; await S().saveProfile({ locale: v }); App.setLang(v); App.go(); }));
     return h('div', {}, h('h2', { style: 'padding-bottom:16px' }, f.box.firstChild), f.el, h('div', { class: 'stay' }, h('span', { class: 'grow', style: 'font-weight:500' }, t('stay')), toggle(t('stay'), App.schoolStay(), async v => { App.schoolStay(v); })));
   }
+  // a code by e-mail first: somebody at an open computer can't take the account
+  async function change() {
+    const a = S().me.email; let known = false; await S().sendCode(a);
+    const c = field(t('codeFromMail'), { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, class: 'code' }), p = App.newPassword(a);
+    if (await ask({ title: t('changePassword'), text: t('codeSent', { email: a }), ok: t('save'), fields: [c, p], check: async () => { const v = p.value(), k = c.el.value.replace(/\D/g, ''); if (!known) { if (k.length !== 6) throw fail('eMailCode'); try { await S().verify(a, k); } catch (e) { throw App.errKey(e) === 'eNet' ? e : fail('eMailCode'); } known = true; } await S().setPassword(v); return true; } })) note(t('saved'));
+  }
   function ways(cls) {
     const ul = h('ul', { class: 'ways' }), P = { microsoft: ['Microsoft', h('img', { src: 'img/school/ms-symbollockup_mssymbol_19.svg', alt: '', width: 19 })], google: ['Google', h('img', { src: 'img/school/google-g.png', alt: '', width: 24 })], email: [t('email'), icon('mail', 22)] };
     S().ways().then(have => ul.append(...['microsoft', 'google', 'email'].filter(k => have.includes(k) || (k !== 'email' && App.SchoolConfig.signIn.includes(k))).map(k => h('li', {}, h('span', { class: 'wi' }, P[k][1]), h('span', { class: 'grow', style: 'font-weight:500' }, P[k][0]),
-      have.includes(k) ? h('span', { class: 'st', style: 'font-weight:600' }, icon('check'), t('connected')) : button(t('connect'), () => S().connect(k), { cls: 'small-b', aria: `${t('connect')}: ${P[k][0]}` }))))).catch(e => note(App.errText(e)));
+      k === 'email' && have.includes(k) ? button(t('changePassword'), change, { cls: 'small-b' }) : null, have.includes(k) ? h('span', { class: 'st', style: 'font-weight:600' }, icon('check'), t('connected')) : button(t('connect'), () => S().connect(k), { cls: 'small-b', aria: `${t('connect')}: ${P[k][0]}` }))))).catch(e => note(App.errText(e)));
     return h('div', { class: cls }, h('h2', {}, t('signInWays')), ul);
   }
   const data = extra => h('section', { class: 'block col', 'aria-label': t('myData') }, h('h2', {}, t('myData')), h('div', { class: 'acts' }, button(t('download'), async () => App.UI.save('robodisce.json', JSON.stringify(await S().exportMe(), null, 2), 'application/json')), extra, button(t('deleteMe'), remove, { kind: 'quiet' })), h('a', { class: 'link', href: 'privacy.html' }, t('privacy')));

@@ -77,6 +77,7 @@ const google = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), ms = !!(env
 const html = readFileSync(root + 'supabase/templates/code.html', 'utf8'), auth = {
   site_url: site + '/school.html', uri_allow_list: [site + '/school.html', 'http://127.0.0.1:8765/school.html', 'http://localhost:8765/school.html'].join(','),
   disable_signup: false, external_anonymous_users_enabled: false, security_manual_linking_enabled: true, external_email_enabled: true, mailer_autoconfirm: false,
+  password_min_length: 10, security_update_password_require_reauthentication: true, mailer_notifications_password_changed_enabled: true,   // sign-in with a password (js/school/view-sign-in.js)
   mailer_otp_length: 6, mailer_otp_exp: 900, mailer_subjects_magic_link: 'RoboDisce: {{ .Token }}', mailer_subjects_confirmation: 'RoboDisce: {{ .Token }}', mailer_templates_magic_link_content: html, mailer_templates_confirmation_content: html,
   rate_limit_otp: 200, rate_limit_verify: 200, rate_limit_token_refresh: 500, external_google_enabled: google, external_azure_enabled: ms,
   hook_before_user_created_enabled: true, hook_before_user_created_uri: 'pg-functions://postgres/public/before_user_created',   // no account without a place in the licence of a school
