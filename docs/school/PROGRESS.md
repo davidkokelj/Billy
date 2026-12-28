@@ -85,5 +85,5 @@ Tests for this: `tests/accounts.test.mjs` (`npm run test:accounts`), E17, E18.
 - The administrator has an own profile, `#/a/profile`.
 
 ## Open for David
-- Sign in once at `admin.html` with `ADMIN_EMAIL` and set up the phone. This also shows if the codes by e-mail arrive (the tests send no mail).
+- Sign in once at `admin.html` with `ADMIN_EMAIL` and set up the phone. The codes by e-mail arrive (checked on 2026-12-28).
 - `privacy.html` is a draft. A lawyer must read it, and it needs an e-mail address as contact.
