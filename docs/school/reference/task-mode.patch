@@ -1,0 +1,1625 @@
+diff --git a/app.html b/app.html
+index db2263f..d86553c 100644
+--- a/app.html
++++ b/app.html
+@@ -7,6 +7,7 @@
+ <title>ArmCtrl – robot arm simulator</title>
+ <link rel="stylesheet" href="css/app.css">
+ <link rel="stylesheet" href="css/start.css">
++<link rel="stylesheet" href="css/task.css">
+ <link rel="stylesheet" href="css/tree.css">
+ <link rel="stylesheet" href="css/move.css">
+ <link rel="stylesheet" href="css/control.css">
+@@ -35,6 +36,7 @@
+   <main id="main">
+     <div class="rail v" id="r-left"></div>
+     <aside class="win" id="w-left">
++      <div class="wpane" data-pane="task" id="pTask" hidden></div>
+       <div class="wpane" data-pane="tree" id="pTree"></div>
+       <div class="wpane" data-pane="move" id="pMove" hidden></div>
+       <div class="wpane" data-pane="run" id="pRun" hidden></div>
+@@ -112,6 +114,8 @@
+ <script src="js/editor.js"></script>
+ <script src="js/start.js"></script>
+ <script src="js/device.js"></script>
++<script src="js/check.js"></script>
++<script src="js/task.js"></script>
+ <script src="js/main.js"></script>
+ </body>
+ </html>
+diff --git a/css/analysis.css b/css/analysis.css
+index fa09670..5291536 100644
+--- a/css/analysis.css
++++ b/css/analysis.css
+@@ -1,5 +1,5 @@
+ /* Trend tab, alarms tab and export dialog (js/trend.js, js/alarms.js, js/export.js) */
+-:root{--j1:#2A78D6;--j2:#B93E00;--j3:#16A085;--j4:#8A2B8F;--j5:#D79B00;--j6:#23272E}
++:root{--j1:#2A78D6;--j2:#B93E00;--j3:#16A085;--j4:#8A2B8F;--j5:#D79B00;--j6:#292726}
+ .an-root{flex:1;min-width:0;min-height:0;display:flex;background:var(--panel);font-size:14px}
+ .an-bar{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;padding:5px 8px;border-bottom:1px solid var(--line2);flex:none}
+ .an-bar button,.an-bar select,.an-bar input{min-height:26px;height:26px;padding:0 9px;font-size:13px}
+@@ -43,11 +43,11 @@
+ .an-ic .ic{width:24px;height:24px}
+ .an-body h5{font-size:16px;font-weight:600;line-height:1.3}
+ .an-body p{margin-top:2px}
+-.an-body .an-meta{font-size:13px;color:#46515F}
++.an-body .an-meta{font-size:13px;color:#514F4E}
+ .an-body dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin-top:5px}
+ .an-body dt{font-weight:600}
+ .an-acked{font-size:13px;color:var(--muted);padding-top:3px}
+-#anFind{flex:1 1 90px;min-width:80px;max-width:220px;border:1px solid #9AA4B0;border-radius:3px;font-family:inherit;color:var(--text)}
++#anFind{flex:1 1 90px;min-width:80px;max-width:220px;border:1px solid #8A8886;border-radius:3px;font-family:inherit;color:var(--text)}
+ .an-day{position:sticky;top:0;background:var(--panel2);padding:3px 10px;font-size:13px;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line2)}
+ .an-ev{display:grid;grid-template-columns:66px 62px 24px minmax(0,1fr);gap:8px;align-items:baseline;padding:4px 10px;border-bottom:1px solid var(--line2)}
+ .an-ev time{font:13px var(--mono);color:var(--muted)}
+diff --git a/css/app.css b/css/app.css
+index bf45773..d85e184 100644
+--- a/css/app.css
++++ b/css/app.css
+@@ -1,8 +1,8 @@
+ :root{
+-  --bg:#E4E7EB; --panel:#FFFFFF; --panel2:#F3F5F7; --line:#C5CBD3; --line2:#DDE1E6;
+-  --text:#1D2733; --muted:#566272; --accent:#00788A; --accent-d:#005E6D; --accent-l:#D9EEF1;
+-  --ok:#2E7D32; --warn:#E69F00; --alarm:#C62828; --alarm-l:#FBE4E4; --warn-l:#FFF3D6;
+-  --sp:#005E6D; --pv:#D9531E; --out:#6A4FB0;
++  --bg:#E9E5E3; --panel:#FFFFFF; --panel2:#F6F4F3; --line:#C0BCB9; --line2:#E2DCDA;
++  --text:#272727; --muted:#5F5D5B; --accent:#272727; --accent-d:#1C1B1B; --accent-l:#F9DDE0;
++  --ok:#272727; --warn:#E69F00; --alarm:#C62828; --alarm-l:#FBE4E4; --warn-l:#FFF3D6;
++  --sp:#1C1B1B; --pv:#D9531E; --out:#6A4FB0;
+   --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+ }
+ *{box-sizing:border-box;margin:0;padding:0}
+@@ -15,17 +15,17 @@ body.dragging{user-select:none}
+ .spacer{flex:1}
+ 
+ /* controls */
+-button{font:inherit;color:var(--text);background:#fff;border:1px solid #9AA4B0;border-radius:3px;padding:4px 11px;cursor:pointer;min-height:28px;white-space:nowrap}
+-button:hover:not(:disabled){background:#E9EEF2}
++button{font:inherit;color:var(--text);background:#fff;border:1px solid #8A8886;border-radius:3px;padding:4px 11px;cursor:pointer;min-height:28px;white-space:nowrap}
++button:hover:not(:disabled){background:#EFEDEC}
+ button:disabled{opacity:.45;cursor:default}
+ button.pri{background:var(--accent);border-color:var(--accent-d);color:#fff}
+ button.pri:hover:not(:disabled){background:var(--accent-d)}
+ button.sm{min-height:26px;padding:1px 9px;font-size:13px}
+ button.on{background:var(--accent-l);border-color:var(--accent)}
+ :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+-select{font:inherit;border:1px solid #9AA4B0;border-radius:3px;background:#fff;padding:2px 5px;min-height:26px;color:var(--text)}
++select{font:inherit;border:1px solid #8A8886;border-radius:3px;background:#fff;padding:2px 5px;min-height:26px;color:var(--text)}
+ .lbl{font-size:13px;color:var(--muted)}
+-.in{display:flex;align-items:center;border:1px solid #9AA4B0;border-radius:3px;background:#fff;height:26px;min-width:0;overflow:hidden}
++.in{display:flex;align-items:center;border:1px solid #8A8886;border-radius:3px;background:#fff;height:26px;min-width:0;overflow:hidden}
+ .in input{border:0;outline:0;width:100%;min-width:0;text-align:right;font:14px var(--mono);padding:0 6px;background:transparent;height:100%;color:var(--text)}
+ .in:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-l)}
+ .in.bad{border-color:var(--alarm);box-shadow:0 0 0 2px var(--alarm-l)}
+@@ -58,8 +58,8 @@ tr.sel td{background:var(--accent-l)}
+ .sev.a{background:var(--alarm);color:#fff}.sev.w{background:var(--warn);color:#222}
+ tr.alm-unack td{background:var(--alarm-l)}
+ tr.wrn td{background:var(--warn-l)}
+-.dot{width:9px;height:9px;border-radius:50%;background:#8A96A3;flex:none;display:inline-block}
+-.dot.run{background:#6FD277}.dot.est{background:#FF6B6B}
++.dot{width:9px;height:9px;border-radius:50%;background:#969493;flex:none;display:inline-block}
++.dot.run{background:#F2B5BA}.dot.est{background:#FF6B6B}
+ 
+ /* title bar (programming window) and top bar */
+ .titlebar,.topbar{display:flex;align-items:center;height:44px;background:var(--accent-d);color:#fff;padding:0 8px;gap:2px;flex:none}
+@@ -72,7 +72,7 @@ tr.wrn td{background:var(--warn-l)}
+ .tb.user{margin-left:auto}
+ .ttl{flex:1 1 0;min-width:0;display:flex;gap:10px;align-items:baseline;justify-content:center;white-space:nowrap;padding:0 12px}
+ .ttl b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+-.ttl span{color:#CFE6EA;font-size:13px;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
++.ttl span{color:#D5CDCB;font-size:13px;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+ .menu{position:fixed;z-index:60;background:#fff;border:1px solid var(--line);border-radius:0 0 4px 4px;box-shadow:0 6px 18px rgba(0,0,0,.2);padding:5px 0;min-width:220px}
+ .menu button{display:flex;align-items:center;gap:6px;width:100%;border:0;border-radius:0;text-align:left;background:transparent;padding:0 16px 0 8px;min-height:32px}
+ .menu button:hover,.menu button:focus-visible{background:var(--accent-l);outline:0}
+@@ -90,7 +90,7 @@ tr.wrn td{background:var(--warn-l)}
+ .split.v{width:6px;cursor:col-resize}.split.h{height:6px;cursor:row-resize}
+ .split:hover{background:var(--accent)}
+ .win{display:flex;flex-direction:column;background:var(--panel);flex:none;min-width:0;min-height:0;overflow:hidden}
+-.win.floating{position:fixed;z-index:30;resize:both;border:1px solid #8D98A5;border-radius:4px;box-shadow:0 8px 26px rgba(0,0,0,.25)}
++.win.floating{position:fixed;z-index:30;resize:both;border:1px solid #989695;border-radius:4px;box-shadow:0 8px 26px rgba(0,0,0,.25)}
+ .whead{display:flex;align-items:center;background:var(--panel2);border-bottom:1px solid var(--line);height:34px;flex:none;padding-right:3px}
+ .win.floating .whead{cursor:move;touch-action:none}
+ .wtabs{display:flex;flex:1;min-width:0;height:100%;overflow:hidden}
+@@ -111,7 +111,7 @@ tr.wrn td{background:var(--warn-l)}
+ .rail .ic{width:16px;height:16px}
+ 
+ /* 3D view */
+-.view{position:relative;flex:1;min-height:0;min-width:0;background:linear-gradient(#F7F9FB,#E1E6EC);overflow:hidden}
++.view{position:relative;flex:1;min-height:0;min-width:0;background:linear-gradient(#FBF9F8,#E7E5E4);overflow:hidden}
+ .view{container-type:size}
+ @container (max-width:460px) or (max-height:260px){.hud{display:none}}
+ .view canvas.gl,.view svg.overlay{position:absolute;left:0;top:0}
+@@ -123,13 +123,13 @@ tr.wrn td{background:var(--warn-l)}
+ .hud .on{color:var(--accent-d);font-weight:700}.hud .al{color:var(--alarm)}
+ .hudmode{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:2;pointer-events:none;font-weight:600;font-size:12px;padding:3px 12px;background:var(--accent);color:#fff;border-radius:3px}
+ .hudmode:empty{display:none}
+-.overlay .vc{stroke:#8E99A6;stroke-width:.7;cursor:pointer}
+-.overlay .vc:hover{fill:#A8DCEB}
++.overlay .vc{stroke:#999796;stroke-width:.7;cursor:pointer}
++.overlay .vc:hover{fill:#F2B5BA}
+ .overlay .vc-home,.overlay .jt{cursor:pointer}
+-.overlay .vc-home:hover rect{fill:#DDEFF3}
++.overlay .vc-home:hover rect{fill:#FBE7E9}
+ .navbar{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:2px;background:rgba(255,255,255,.96);border:1px solid var(--line);border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.14);padding:3px;z-index:3}
+-.navbar button{min-height:28px;width:32px;padding:0;display:flex;align-items:center;justify-content:center;background:transparent;border-color:transparent;color:#3B4654}
+-.navbar button:hover{background:#E8EEF3}
++.navbar button{min-height:28px;width:32px;padding:0;display:flex;align-items:center;justify-content:center;background:transparent;border-color:transparent;color:#464443}
++.navbar button:hover{background:#EFEDEC}
+ .navbar button.on{background:var(--accent-l);border-color:var(--accent);color:var(--accent-d)}
+ .navbar button[data-act=disp]{width:42px}
+ .navbar svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+@@ -166,6 +166,6 @@ tr.wrn td{background:var(--warn-l)}
+ #mBody td{white-space:normal;vertical-align:top}
+ #mBody code{font:12px var(--mono);background:var(--panel2);padding:0 3px;white-space:nowrap}
+ #mBody .frow{margin-bottom:8px}
+-#mBody input[type=password],#mBody input[type=text]{width:100%;border:1px solid #9AA4B0;border-radius:3px;height:30px;padding:0 8px;font:inherit}
++#mBody input[type=password],#mBody input[type=text]{width:100%;border:1px solid #8A8886;border-radius:3px;height:30px;padding:0 8px;font:inherit}
+ .mbtns{display:flex;justify-content:flex-end;gap:8px;padding:10px 18px;border-top:1px solid var(--line2);background:var(--panel2)}
+ @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+diff --git a/css/assistant.css b/css/assistant.css
+index 75153fd..52cfa86 100644
+--- a/css/assistant.css
++++ b/css/assistant.css
+@@ -27,13 +27,13 @@
+ .as-diff i{flex:none;width:34px;padding-right:5px;text-align:right;font-style:normal;color:var(--muted)}
+ .as-diff b{flex:none;width:14px;font-weight:400}
+ .as-diff span{padding-right:8px}
+-.as-diff .as-add{background:#E3F1E4}
++.as-diff .as-add{background:#F9DDE0}
+ .as-diff .as-del{background:var(--alarm-l)}
+ .as-diff .as-gap{color:var(--muted);padding-left:39px}
+ .as-pos{font:12px/18px var(--mono)}
+ .as-stat{flex:none;padding:3px 10px;font-size:12px;color:var(--muted);border-top:1px solid var(--line2)}
+ .as-in{flex:none;display:flex;gap:6px;align-items:flex-end;padding:8px 8px 4px;border-top:1px solid var(--line2)}
+-.as-q{flex:1;min-width:0;font:inherit;color:var(--text);border:1px solid #9AA4B0;border-radius:3px;padding:5px 7px;resize:none;min-height:44px;max-height:160px}
++.as-q{flex:1;min-width:0;font:inherit;color:var(--text);border:1px solid #8A8886;border-radius:3px;padding:5px 7px;resize:none;min-height:44px;max-height:160px}
+ .as-q:focus,.as-kin:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-l);outline:0}
+ .as-send{min-width:58px}
+ .as-foot{flex:none;display:flex;flex-wrap:wrap;gap:2px 8px;padding:0 9px 7px;font-size:12px;color:var(--muted)}
+@@ -43,6 +43,6 @@
+ .as-key ol{padding-left:20px}
+ .as-key a{color:var(--accent-d);text-decoration:underline}
+ .as-key>label:not(.as-chk){display:block;font-weight:600;margin-bottom:3px}
+-.as-kin{width:100%;height:30px;border:1px solid #9AA4B0;border-radius:3px;padding:0 8px;font:inherit}
++.as-kin{width:100%;height:30px;border:1px solid #8A8886;border-radius:3px;padding:0 8px;font:inherit}
+ .as-kerr{min-height:18px;margin:2px 0 4px}
+ .as-key .as-chk{margin-bottom:4px}
+diff --git a/css/config.css b/css/config.css
+index a0b55ad..59a52bd 100644
+--- a/css/config.css
++++ b/css/config.css
+@@ -4,7 +4,7 @@
+ .cf-row{display:flex;align-items:center;gap:9px;min-height:33px;padding:3px 0;border-bottom:1px solid var(--line2)}
+ .cf-list .cf-row:hover,.cf-list .cf-row:focus-within{background:var(--panel2)}
+ .cf-list .cf-row:last-child{border-bottom:0}
+-.cf-dot{flex:none;width:14px;height:14px;border:1px solid #7E8996;border-radius:50%;background:#fff}
++.cf-dot{flex:none;width:14px;height:14px;border:1px solid #898786;border-radius:50%;background:#fff}
+ .cf-row.on .cf-dot{border:4px solid var(--accent)}
+ .cf-row.no .cf-dot{background:var(--panel2);border-color:var(--line)}
+ .cf-t{flex:1;min-width:0;font-size:13px;line-height:17px;overflow-wrap:anywhere}
+diff --git a/css/control.css b/css/control.css
+index f318f1f..7e964d8 100644
+--- a/css/control.css
++++ b/css/control.css
+@@ -8,7 +8,7 @@
+ .ct-head h3{font-size:15px;font-weight:600;margin-right:auto}
+ .ct-time{font:14px var(--mono)}
+ .ct-badge{flex:none;min-width:78px;padding:2px 10px;border:1px solid var(--line);border-radius:3px;background:var(--panel2);font-size:13px;font-weight:600;line-height:18px;text-align:center}
+-.ct-badge.run{background:#E3F2E4;border-color:var(--ok);color:#1B5E20}
++.ct-badge.run{background:#F9DDE0;border-color:var(--ok);color:#272727}
+ .ct-badge.hold{background:var(--warn-l);border-color:var(--warn)}
+ .ct-badge.end{background:var(--accent-l);border-color:var(--accent)}
+ .ct-badge.error{background:var(--alarm-l);border-color:var(--alarm);color:var(--alarm)}
+diff --git a/css/device.css b/css/device.css
+index e2a2ba9..f7ec447 100644
+--- a/css/device.css
++++ b/css/device.css
+@@ -5,5 +5,5 @@
+ .dev p{padding:16px 20px;font-size:16px;line-height:1.5}
+ .dev-btns{display:flex;gap:10px;padding:0 20px 20px}
+ .dev-btns>*{flex:1;display:flex;align-items:center;justify-content:center;min-height:48px;padding:8px 14px;font-size:16px;text-align:center;white-space:normal}
+-.dev-btns a{border:1px solid #9AA4B0;border-radius:3px;background:#fff;color:var(--text);text-decoration:none}
++.dev-btns a{border:1px solid #8A8886;border-radius:3px;background:#fff;color:var(--text);text-decoration:none}
+ @media (max-width:479px){.dev-btns{flex-direction:column}.dev-btns>*{flex:none}}
+diff --git a/css/editor.css b/css/editor.css
+index b4242bb..741f47d 100644
+--- a/css/editor.css
++++ b/css/editor.css
+@@ -16,7 +16,7 @@
+ .ed-tb button:hover:not(:disabled){background:var(--accent-l)}
+ .ed-tb button.ed-run{background:var(--accent);border-color:var(--accent-d);color:#fff;padding:3px 10px;margin-right:2px}
+ .ed-tb button.ed-run:hover:not(:disabled){background:var(--accent-d)}
+-.ed-tb button[data-act=teach]{border-color:#9AA4B0;margin-left:2px}
++.ed-tb button[data-act=teach]{border-color:#8A8886;margin-left:2px}
+ .ed-tb select{height:28px;font-family:var(--mono);font-size:13px}
+ .ed-spd{width:104px;height:28px}
+ .ed-spd .u{font-size:12px}
+@@ -38,7 +38,7 @@
+ .ed-acts button{border-color:transparent;background:transparent;padding:3px 5px}
+ .ed-acts button:hover:not(:disabled){background:var(--accent-l)}
+ .ed-fld{display:flex;gap:3px;padding:6px 8px 0;flex:none}
+-.ed-in{flex:1;min-width:0;width:100%;height:28px;font:13px "Segoe UI",system-ui,sans-serif;color:var(--text);background:#fff;border:1px solid #9AA4B0;border-radius:3px;padding:0 7px}
++.ed-in{flex:1;min-width:0;width:100%;height:28px;font:13px "Segoe UI",system-ui,sans-serif;color:var(--text);background:#fff;border:1px solid #8A8886;border-radius:3px;padding:0 7px}
+ .ed-in:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-l)}
+ .ed-root button.ed-tg{padding:0 5px;border-color:transparent;background:transparent;font-size:12px;min-width:28px;justify-content:center}
+ .ed-root button.ed-tg[data-act$=word]{text-decoration:underline}
+@@ -117,32 +117,32 @@
+ .ed-scroll::-webkit-scrollbar{width:12px;height:12px}
+ .ed-tabs::-webkit-scrollbar{height:10px}
+ .ed-scroll::-webkit-scrollbar-track,.ed-tabs::-webkit-scrollbar-track,.ed-scroll::-webkit-scrollbar-corner{background:var(--panel2)}
+-.ed-scroll::-webkit-scrollbar-thumb,.ed-tabs::-webkit-scrollbar-thumb{background:#8A949E;background-clip:padding-box;border:2px solid transparent;border-radius:6px;min-width:36px;min-height:36px}
++.ed-scroll::-webkit-scrollbar-thumb,.ed-tabs::-webkit-scrollbar-thumb{background:#949291;background-clip:padding-box;border:2px solid transparent;border-radius:6px;min-width:36px;min-height:36px}
+ .ed-scroll::-webkit-scrollbar-thumb:hover,.ed-tabs::-webkit-scrollbar-thumb:hover{background-color:var(--muted)}
+ /* only for other browsers: in Chromium these two would switch the rules above off */
+-@supports not selector(::-webkit-scrollbar){.ed-scroll,.ed-tabs{scrollbar-color:#8A949E var(--panel2)}}
++@supports not selector(::-webkit-scrollbar){.ed-scroll,.ed-tabs{scrollbar-color:#949291 var(--panel2)}}
+ .ed-sheet{display:flex;min-width:100%;min-height:100%;position:relative}
+ .ed-gutter{position:sticky;left:0;flex:none;width:54px;background:var(--panel);border-right:1px solid var(--line2);z-index:3;cursor:default;user-select:none}
+ .ed-text{position:relative;flex:1;min-width:0;overflow:clip}
+ .ed-font{font-family:var(--mono);font-size:14px;line-height:20px;font-weight:400;font-style:normal;letter-spacing:0;word-spacing:0;font-variant-ligatures:none;font-kerning:none;text-rendering:auto;tab-size:4;white-space:pre;text-align:left;text-indent:0;text-transform:none}
+ .ed-layer{position:absolute;inset:0;pointer-events:none;color:var(--text)}
+ .ed-root textarea.ed-ta{display:block;position:absolute;left:0;top:0;width:100%;height:100%;margin:0;padding:6px 0 0 8px;border:0;border-radius:0;outline:0;resize:none;overflow:hidden;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:var(--text);z-index:2}
+-.ed-ta::selection{background:rgba(0,120,138,.26);color:transparent}
++.ed-ta::selection{background:rgba(242,181,186,.55);color:transparent}
+ .ed-meas{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none}
+ .ed-ln{position:absolute;left:0;right:0;height:20px}
+-.ed-ln.cur{background:#F1F5F8}
+-.ed-ln.next{background:#EEF7EE}
+-.ed-ln.run{background:#CFEBD0}
++.ed-ln.cur{background:#F6F4F3}
++.ed-ln.next{background:#FDF3F4}
++.ed-ln.run{background:#F6CBCF}
+ .ed-tx,.ed-mk{position:absolute;left:8px;top:0;height:20px}
+ .ed-mk{color:transparent}
+ .ed-mk mark{background:#FFE9A8;color:transparent}
+ .ed-mk mark.cur{background:#FFC94D}
+ .ed-c{color:#4B7A4D}.ed-k{color:#0B5CAD}.ed-w{color:#8A3FA0}.ed-l{color:#A34700}.ed-p{color:var(--accent-d)}.ed-a{color:var(--muted)}.ed-n{color:#9A2A2A}.ed-s{color:#5B4A1F}
+-.ed-gt{color:#8A949E}
++.ed-gt{color:#949291}
+ .ed-sq{text-decoration:underline wavy var(--alarm) 1px;text-underline-offset:3px;text-decoration-skip-ink:none}
+-.ed-gn{position:absolute;left:0;right:0;height:20px;padding-right:9px;text-align:right;font:12px/20px var(--mono);color:#6B7683}
++.ed-gn{position:absolute;left:0;right:0;height:20px;padding-right:9px;text-align:right;font:12px/20px var(--mono);color:#767473}
+ .ed-gn.cur{color:var(--text)}
+-.ed-gn.run{background:#CFEBD0;color:var(--text)}
++.ed-gn.run{background:#F6CBCF;color:var(--text)}
+ .ed-gn.run::before,.ed-gn.next::before{content:"";position:absolute;left:5px;top:5px;border:5px solid transparent;border-left:8px solid var(--ok);border-right:0}
+ .ed-gn.next::before{opacity:.45}
+ .ed-gn.err{color:var(--alarm);font-weight:600}
+@@ -183,7 +183,7 @@
+ .ed-narrow #ed-sRob,.ed-narrow #ed-sSug span{display:none}
+ 
+ /* completion and palette */
+-.ed-pop{position:absolute;z-index:20;min-width:230px;max-width:92%;max-height:228px;overflow:auto;background:var(--panel);border:1px solid #9AA4B0;border-radius:3px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
++.ed-pop{position:absolute;z-index:20;min-width:230px;max-width:92%;max-height:228px;overflow:auto;background:var(--panel);border:1px solid #8A8886;border-radius:3px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+ .ed-pi{display:flex;justify-content:space-between;gap:18px;padding:3px 10px;cursor:pointer;white-space:nowrap}
+ .ed-pi b{font:13px/20px var(--mono)}
+ .ed-pi span{font-size:12px;line-height:20px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+@@ -191,7 +191,7 @@
+ .ed-pi.on{background:var(--accent-l)}
+ .ed-wide{min-width:330px}
+ .ed-pi.off{cursor:default;color:var(--muted)}
+-.ed-pal{position:absolute;z-index:25;left:50%;top:6px;transform:translateX(-50%);width:460px;max-width:94%;background:var(--panel);border:1px solid #9AA4B0;border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:6px}
++.ed-pal{position:absolute;z-index:25;left:50%;top:6px;transform:translateX(-50%);width:460px;max-width:94%;background:var(--panel);border:1px solid #8A8886;border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:6px}
+ .ed-pall{max-height:300px;overflow:auto;margin-top:5px}
+ .ed-pall .ed-pi b{font-family:"Segoe UI",system-ui,sans-serif;font-size:14px;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:75%}
+ 
+diff --git a/css/move.css b/css/move.css
+index 2d58ae6..daa9441 100644
+--- a/css/move.css
++++ b/css/move.css
+@@ -42,7 +42,7 @@
+ 
+ /* joints */
+ .mv-ax{padding:7px 12px 5px 9px;border-bottom:1px solid var(--line2);border-left:3px solid transparent}
+-.mv-ax.on{background:#F1F9FA;border-left-color:var(--accent)}
++.mv-ax.on{background:#FDF3F4;border-left-color:var(--accent)}
+ .mv-axh{display:flex;align-items:center;gap:8px;min-width:0}
+ .mv-axn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px}
+ .mv-pv{font:600 15px var(--mono);white-space:nowrap}
+diff --git a/css/start.css b/css/start.css
+index b979a8b..cf954c8 100644
+--- a/css/start.css
++++ b/css/start.css
+@@ -32,7 +32,7 @@
+ .st-newic{display:grid;place-items:center;width:56px;height:56px;background:var(--accent);color:#fff;flex:none}
+ .st-layer .st-newic svg.ic{width:30px;height:30px}
+ .st-lhead{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:30px;margin:30px 0 8px}
+-.st-text{width:100%;height:30px;border:1px solid #9AA4B0;padding:0 8px;font:inherit;color:var(--text);background:#fff}
++.st-text{width:100%;height:30px;border:1px solid #8A8886;padding:0 8px;font:inherit;color:var(--text);background:#fff}
+ .st-text:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-l)}
+ .st-lhead .st-text{width:240px}
+ 
+@@ -48,7 +48,7 @@
+ .st-layer button.st-open:hover{background:transparent}
+ .st-layer button.st-open:hover .st-name{color:var(--accent-d);text-decoration:underline}
+ .st-ownh,.st-own .st-open{grid-template-columns:72px minmax(0,1.4fr) minmax(0,2.2fr) 130px!important}
+-.st-th{display:grid;place-items:center;width:72px;height:54px;background:linear-gradient(#F7F9FB,#E6EAEF);border:1px solid var(--line2);color:var(--muted);overflow:hidden}
++.st-th{display:grid;place-items:center;width:72px;height:54px;background:linear-gradient(#FBF9F8,#EBE9E8);border:1px solid var(--line2);color:var(--muted);overflow:hidden}
+ .st-th img,.st-cth img{display:block;width:100%;height:100%;object-fit:contain}
+ .st-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .st-robot,.st-cell,.st-date{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@@ -82,7 +82,7 @@
+ .st-layer button.st-card:hover{border-color:var(--accent);background:var(--panel2)}
+ .st-layer button.st-card.on{border-color:var(--accent);background:var(--accent-l);box-shadow:0 0 0 1px var(--accent)}
+ .st-card b{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+-.st-cth{display:grid;place-items:center;width:100%;aspect-ratio:5/3;margin-bottom:3px;background:linear-gradient(#F7F9FB,#E6EAEF);color:var(--muted);overflow:hidden}
++.st-cth{display:grid;place-items:center;width:100%;aspect-ratio:5/3;margin-bottom:3px;background:linear-gradient(#FBF9F8,#EBE9E8);color:var(--muted);overflow:hidden}
+ .st-layer .st-cth svg.ic{width:34px;height:34px}
+ .st-cimp{border-style:dashed!important}
+ .st-detail{margin:8px 0;padding:6px 10px;background:var(--panel2);border:1px solid var(--line2);font-size:13px}
+diff --git a/css/task.css b/css/task.css
+new file mode 100644
+index 0000000..80cec27
+--- /dev/null
++++ b/css/task.css
+@@ -0,0 +1,31 @@
++/* Task mode (js/task.js) */
++.tk{padding:16px 16px 24px}
++.tk h3,.tk b{overflow-wrap:anywhere}
++.tk h3{font-size:18px;font-weight:600;margin-bottom:8px}
++.tk p{font-size:15px;line-height:1.5;margin-bottom:8px}
++.tk .tk-h{color:var(--muted);font-size:14px}
++.tk-c{list-style:none;margin:16px 0;border-top:1px solid var(--line2)}
++.tk-c li{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line2)}
++.tk-c b{font-weight:500;font-size:15px}.tk-c i{display:block;font-style:normal;font-size:13px;color:var(--muted)}
++.tk-m{width:22px;height:22px;border:2px solid #8A8886;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff}
++.tk-m .ic{width:14px;height:14px;stroke-width:2.6}
++.tk-c .ok .tk-m{background:var(--ok);border-color:var(--ok)}.tk-c .no .tk-m{background:#fff;border-color:var(--alarm);color:var(--alarm)}
++.tk-c .wait .tk-m{border-color:var(--ok);color:var(--ok)}
++.tk-c .ok .tk-m,.tk-c .no .tk-m,.tk-c .wait .tk-m{animation:tk-in .2s calc(var(--i)*120ms) cubic-bezier(.05,.7,.1,1) backwards}
++@keyframes tk-in{from{transform:scale(.6);opacity:0}}
++.tk #tkCheck{width:100%;min-height:40px;font-weight:600;border-color:var(--accent);color:var(--accent-d)}
++.tk .tk-r{margin-top:12px;font-weight:600}
++.topbar .tk-back .ic{width:16px;height:16px}
++.tk-bar{margin-left:auto;display:flex;align-items:center;gap:14px;flex:none}
++.tk-bar #tkSaved{color:#D5CDCB;font-size:13px}
++.topbar #tkHand{background:#F2B5BA;border-color:#F2B5BA;color:var(--accent-d);font-weight:600;padding:0 16px}
++.topbar #tkHand:hover{background:var(--accent-l)}
++.tk-user{font-size:14px}
++@media (max-width:1250px){.tk-user,.topbar .ttl span{display:none}}
++.tk label{font-weight:600;font-size:15px}
++.tk-p{display:flex;align-items:center;gap:10px;margin:0 0 16px;font-size:17px}.tk-p label{margin-right:auto;font-size:17px}
++.tk-p input{width:72px;height:40px;font:600 20px inherit;font-size:20px;text-align:right;padding:0 8px;border:1px solid #8A8886;border-radius:3px}
++.tk-p select{width:96px;height:40px;font-size:17px;border:1px solid #8A8886;border-radius:3px}
++.tk textarea{width:100%;margin:6px 0 12px;padding:8px 10px;font:inherit;font-size:15px;border:1px solid #8A8886;border-radius:3px;resize:vertical}
++.tk #tkRet,.tk #tkAgain{width:100%;min-height:40px;font-weight:600;margin-bottom:8px}
++.tk-err{max-width:480px;margin:18vh auto 0;padding:0 24px;font-size:17px;line-height:1.5}.tk-err h1{font-size:28px;margin-bottom:8px}.tk-err p{margin-bottom:16px}
+diff --git a/css/tree.css b/css/tree.css
+index f5396a5..88089ea 100644
+--- a/css/tree.css
++++ b/css/tree.css
+@@ -86,7 +86,7 @@
+ .tr-tx input{text-align:left;font-family:inherit}
+ .tr-st{display:flex;align-items:flex-start;gap:8px;margin:9px 12px 0;padding:7px 9px;border-radius:3px;font-size:13px;line-height:18px}
+ .tr-st .ic{margin-top:1px}
+-.tr-st.ok{background:#E3F2E4;color:#1B5E20;font-weight:600}
++.tr-st.ok{background:#F9DDE0;color:#272727;font-weight:600}
+ .tr-st.no{background:var(--warn-l);border:1px solid var(--warn)}
+ .tr-st.no .ic{color:#A97300}
+ .tr-end{border-top:1px solid var(--line2)}
+diff --git a/css/workstation.css b/css/workstation.css
+index 5252590..ffa0171 100644
+--- a/css/workstation.css
++++ b/css/workstation.css
+@@ -11,7 +11,7 @@
+ 
+ .ws-notes:empty{display:none}
+ .ws-note{display:flex;align-items:center;gap:10px;padding:5px 12px;background:var(--warn-l);border-bottom:1px solid #E8D7A6;font-size:13px}
+-.ws-note.info{background:var(--accent-l);border-color:#B8DCE2}
++.ws-note.info{background:var(--accent-l);border-color:#F2B5BA}
+ .ws-note span{flex:1;min-width:0}
+ 
+ .ws-main{flex:1;min-height:0;display:flex}
+@@ -43,7 +43,7 @@
+ .ws-grp>b{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:5px}
+ .ws-row{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:8px;min-height:30px}
+ .ws-row>label{font-size:13px}
+-.ws-row select,.ws-text{width:100%;height:28px;border:1px solid #9AA4B0;border-radius:3px;padding:0 7px;font:inherit;color:var(--text);background:#fff;min-width:0}
++.ws-row select,.ws-text{width:100%;height:28px;border:1px solid #8A8886;border-radius:3px;padding:0 7px;font:inherit;color:var(--text);background:#fff;min-width:0}
+ .ws-text:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-l)}
+ .ws-xyz{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .ws-xyz label{display:block;font-size:12px;color:var(--muted)}
+@@ -53,8 +53,8 @@
+ .ws .in .u{padding:0 6px 0 0;font-size:12px;color:var(--muted);flex:none}
+ .ws .in.bad{border-color:var(--alarm);box-shadow:0 0 0 2px var(--alarm-l)}
+ .ws fieldset:disabled .in,.ws fieldset:disabled .ws-text,.ws fieldset:disabled select{background:var(--panel2);opacity:.7}
+-.ws-x{border-bottom:2px solid #C62828}.ws-y{border-bottom:2px solid #2E7D32}.ws-z{border-bottom:2px solid #1565C0}
+-.ws-row input[type=color]{width:52px;height:28px;padding:2px;border:1px solid #9AA4B0;border-radius:3px;background:#fff}
++.ws-x{border-bottom:2px solid #C62828}.ws-y{border-bottom:2px solid #272727}.ws-z{border-bottom:2px solid #1565C0}
++.ws-row input[type=color]{width:52px;height:28px;padding:2px;border:1px solid #8A8886;border-radius:3px;background:#fff}
+ .ws-chk{display:flex;align-items:center;gap:7px;min-height:30px;font-size:13px}
+ .ws-err{color:var(--alarm);font-size:13px;padding:0 10px}
+ .ws-err:not(:empty){padding:6px 10px;background:var(--alarm-l)}
+@@ -79,7 +79,7 @@
+ .ws-help td{white-space:normal;padding:3px 6px 3px 0;vertical-align:top}
+ .ws-foot{display:flex;align-items:center;gap:14px;height:28px;padding:0 12px;background:var(--accent-d);color:#fff;font-size:13px;white-space:nowrap;flex:none;overflow:hidden}
+ #wsStat{font-family:var(--mono);font-size:12px}
+-#wsHint{overflow:hidden;text-overflow:ellipsis;color:#CFE6EA}
++#wsHint{overflow:hidden;text-overflow:ellipsis;color:#D5CDCB}
+ .ws [data-h]{cursor:grab}
+ .ws .hit{stroke:transparent;stroke-width:16;fill:none;pointer-events:stroke}
+ .ws [data-h]:hover .ln{stroke-width:5}
+diff --git a/js/auth.js b/js/auth.js
+index fe6bc36..73d5506 100644
+--- a/js/auth.js
++++ b/js/auth.js
+@@ -38,8 +38,8 @@
+ 
+   // ---------- user levels ----------
+   let user = 'OPERATOR';
+-  const chan = window.BroadcastChannel ? new BroadcastChannel('armctrl-user') : null;
+-  const isEng = () => user === 'ENGINEER', stored = () => ls.get('auth', null);
++  const chan = window.BroadcastChannel ? new BroadcastChannel(App.scoped('armctrl-user')) : null;
++  const isEng = () => !App.taskId && user === 'ENGINEER', stored = () => ls.get('auth', null);
+   const randSalt = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+   const hashPwd = (salt, p) => App.sha256(salt + ':' + p);
+   const logEv = m => { const s = App.state && App.state.sim; if (s) s.log('EVENT', -1, m); };
+@@ -74,8 +74,11 @@
+       return true;
+     } }]));
+   }
+-  async function requireEng() {
+-    if (isEng()) return true;
++  // task mode: the student may write the program; what the teacher locked stays locked, a password doesn't help
++  const can = what => isEng() || !!(App.Task && App.Task.can(what));
++  async function requireEng(what) {
++    if (isEng() || can(what)) return true;
++    if (App.taskId) { App.toast('This is fixed in this task.', 'warn'); return false; }
+     if (!selfTest()) { App.toast('Password check failed on this computer. Engineer login is disabled.', 'error'); return false; }
+     if (!stored()) { if (!(await setPassword('Set engineer password', false))) return false; setUser('ENGINEER'); App.toast('You are logged in as engineer.', 'ok'); return true; }
+     const ok = await modal('Engineer login', '<div class="frow"><span>Password</span><input type="password" id="pwIn"></div><div class="msg err" id="pwMsg"></div>',
+@@ -91,5 +94,5 @@
+   const logout = () => setUser('OPERATOR');
+   async function changePassword() { if ((await requireEng()) && (await setPassword('Change engineer password', true))) { App.toast('Password changed.', 'ok'); logEv('Engineer password changed'); } }
+ 
+-  App.Auth = { modal, closeModal, confirm, isEng, requireEng, logout, changePassword, selfTest };
++  App.Auth = { can, modal, closeModal, confirm, isEng, requireEng, logout, changePassword, selfTest };
+ })();
+diff --git a/js/check.js b/js/check.js
+new file mode 100644
+index 0000000..a293941
+--- /dev/null
++++ b/js/check.js
+@@ -0,0 +1,103 @@
++// Reference: automatic checks for a school task. Runs in the browser and in Node with the same engine files.
++// evaluate(App, task, work) → { points, max, checks: [{ id, type, ok, points, max, info }], end, time, problems }
++// The result of the student's browser is only a preview. The points that count come from the server (see ARCHITECTURE.md).
++'use strict';
++(function (root) {
++  const ENGINE = ['core', 'geom', 'robot', 'library', 'kin', 'cell', 'tools', 'collide', 'world', 'tune', 'sim', 'program', 'lines', 'params', 'design'];
++  const N = 6, MAX_SRC = 100000, MAX_SUBS = 50;
++  const NAME = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$/, POS = /^P\d{3}$/;
++  const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
++
++  // program from outside: copies the known fields, throws a readable error
++  function readProgram(p) {
++    if (!isObj(p) || typeof p.name !== 'string' || !NAME.test(p.name)) throw new Error('A program has a wrong name.');
++    if (typeof p.src !== 'string' || p.src.length > MAX_SRC) throw new Error(`The text of program ${p.name} is not valid.`);
++    if (!isObj(p.pos)) throw new Error(`The positions of program ${p.name} are missing.`);
++    const pos = {};
++    for (const k of Object.keys(p.pos)) {
++      const q = p.pos[k];
++      if (!POS.test(k) || !Array.isArray(q) || q.length !== N || !q.every(x => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 36000)) throw new Error(`Position ${k.slice(0, 8)} of program ${p.name} is not valid.`);
++      pos[k] = q.slice();
++    }
++    return { name: p.name, src: p.src.replace(/\r\n?/g, '\n'), pos };
++  }
++  function readWork(w) {
++    if (!isObj(w) || w.format !== 'armctrl-work' || w.version !== 1) throw new Error('This is not a handed-in program.');
++    if (!Array.isArray(w.subs) || w.subs.length > MAX_SUBS) throw new Error('The called programs are not valid.');
++    return { main: readProgram(w.main), subs: w.subs.map(readProgram) };
++  }
++
++  // the same start as App.Session.open: joint speeds limited to speedPct
++  function makeSim(App, r) {
++    const def = App.Library.get(r.robotId);
++    if (!def) throw new Error('The robot of the task is not in the library.');
++    const e = App.Cell.validate(r.cell) || App.Tools.validate(r.tools); if (e) throw new Error(e);
++    const rb = App.Robot.create(App.Design.apply(def, r.lengths || null));
++    const axes = App.Sim.defaults(rb).map((c, k) => {
++      const v = (rb.joints[k].velocity > 0 ? rb.joints[k].velocity : Math.PI) * App.R2D;
++      return Object.assign(c, { maxSpeed: Math.floor(v * (r.speedPct || 50) / 10 + 1e-6) / 10 });
++    });
++    const sim = new App.Sim.Sim(rb, axes, r.payload || 0, { cell: r.cell, tools: r.tools, tool: r.tool || 0 });
++    sim.setControl(r.control || 'pid');
++    return sim;
++  }
++
++  // middle of a part, seen from an object: inside its box?
++  function inside(App, box, part) {
++    const c = App.Tf.apply(part.T, part.centre), l = App.M.mv(App.M.T(box.T.R), App.V.sub(c, box.T.t)).map(x => x * 1000), s = box.o.size;
++    return Math.abs(l[0]) <= s[0] / 2 && Math.abs(l[1]) <= s[1] / 2 && l[2] >= 0 && l[2] <= s[2];
++  }
++  const lines = src => src.split('\n').map(t => t.trim()).filter(t => t && !t.startsWith("'")).length;
++
++  const CHECKS = {
++    program_ends: (c, x) => ({ ok: x.run.end === 'end' && !x.run.problems.length, info: x.first || (x.run.end === 'end' ? 'No error' : 'The program does not come to its end') }),
++    no_collision: (c, x) => { const p = x.run.problems.find(e => /^Collision:/.test(e.msg)); return { ok: x.run.moves > 0 && x.run.end !== 'limit' && !p && !(x.run.problems.length), info: p ? p.msg : x.first || (x.run.moves ? 'Checked along the whole path' : 'The arm did not move') }; },
++    parts_in: (c, x) => {
++      const box = x.items.find(i => i.id === c.object); if (!box) throw new Error(`The object "${c.object}" of the task does not exist.`);
++      const n = x.items.filter(i => i.part && !i.held && inside(x.App, box, i)).length;
++      return { ok: n >= c.count, info: `${n} of ${c.count} in ${box.name}` };
++    },
++    part_at: (c, x) => {
++      const it = x.items.find(i => i.id === c.part && i.part); if (!it) throw new Error(`The part "${c.part}" of the task does not exist.`);
++      const d = Math.hypot(...it.T.t.map((v, i) => v * 1000 - c.p[i]));
++      return { ok: !it.held && d <= c.tol, info: `${it.name} is ${d.toFixed(1)} mm away` };
++    },
++    time_max: (c, x) => ({ ok: x.run.end === 'end' && x.run.time <= c.seconds, info: x.run.end === 'end' ? `${x.run.time.toFixed(1)} s` : 'The program does not come to its end' }),
++    uses: (c, x) => { const n = x.ops.filter(o => o === c.op).length; return { ok: n >= (c.min || 1), info: `${c.op} is used ${n} times` }; },
++    not_used: (c, x) => { const n = x.ops.filter(o => o === c.op).length; return { ok: n === 0, info: n ? `${c.op} is used ${n} times` : 'Not used' }; },
++    lines_max: (c, x) => { const n = [x.work.main, ...x.work.subs].reduce((a, p) => a + lines(p.src), 0); return { ok: n <= c.lines, info: `${n} lines` }; },
++  };
++
++  // opt.ms: longest calculation time; the server allows less than the browser
++  async function evaluate(App, task, work, opt = {}) {
++    if (!isObj(task) || task.format !== 'armctrl-task' || task.version !== 1) throw new Error('This is not a task.');
++    const w = readWork(work), id = task.record.robotId;
++    const main = Object.assign({ id: 'main', robotId: id }, w.main), subs = w.subs.map((p, i) => Object.assign({ id: 'sub' + i, robotId: id }, p));
++    const pl = makeSim(App, task.record).planner();
++    const run = await App.Program.simulate(pl, main, subs, { limit: 3000, ms: opt.ms || 10000, max: 3 });
++    const p0 = run.problems[0], x = { App, work: w, run, items: pl.world.items, first: p0 ? `${p0.prog}, line ${p0.line + 1}: ${p0.msg}` : '',
++      ops: [main, ...subs].flatMap(p => App.Program.parse(p.src, p.pos).ins.map(i => i.op)) };
++    const checks = task.checks.map(c => {
++      if (!Object.prototype.hasOwnProperty.call(CHECKS, c.type)) throw new Error(`The check "${c.type}" is not known.`);
++      const r = CHECKS[c.type](c, x);
++      return { id: c.id, type: c.type, ok: r.ok, points: r.ok ? c.points : 0, max: c.points, info: r.info };
++    });
++    // "needs": the points only count when another check is passed too (an empty program is fast and hits nothing)
++    task.checks.forEach((c, i) => { if (c.needs && !checks.some(o => o.id === c.needs && o.ok)) checks[i].points = 0; });
++    return { points: checks.reduce((a, c) => a + c.points, 0), max: checks.reduce((a, c) => a + c.max, 0), checks, end: run.end, time: run.time, problems: run.problems.map(e => ({ prog: e.prog, line: e.line + 1, msg: e.msg })) };
++  }
++
++  // Node only: loads the engine files of the repository into their own context
++  function loadEngine(jsDir) {
++    const fs = require('fs'), path = require('path'), vm = require('vm');
++    const c = { console, performance, setTimeout, clearTimeout, MessageChannel, TextEncoder, crypto: globalThis.crypto, addEventListener() {} };
++    c.window = c; c.document = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
++    vm.createContext(c);
++    for (const f of ENGINE) vm.runInContext(fs.readFileSync(path.join(jsDir, f + '.js'), 'utf8'), c, { filename: f + '.js' });
++    return vm.runInContext('App', c);
++  }
++
++  const api = { evaluate, readWork, CHECKS };
++  if (typeof module !== 'undefined' && module.exports) module.exports = Object.assign({ loadEngine }, api);
++  else root.App.Check = api;
++})(typeof window !== 'undefined' ? window : globalThis);
+diff --git a/js/core.js b/js/core.js
+index 5f4f79c..d5019ca 100644
+--- a/js/core.js
++++ b/js/core.js
+@@ -6,6 +6,17 @@
+   App.D = D;
+   App.R2D = 180 / Math.PI;
+   App.VERSION = '1.3.0';
++  // School task: every task has its own programs, projects, settings and window links, so nothing mixes on a shared computer.
++  // u = who works here (first part of the user id): two students at one computer never see each other's work.
++  // An id that is not valid must never open the normal library or the student's view, so it gives an error page (js/task.js).
++  const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search); // the server has no address
++  const id = k => (!q || !q.has(k) ? null : /^[a-z0-9-]{1,60}$/.test(q.get(k)) ? q.get(k) : '-');
++  App.preview = !!(q && q.has('preview'));   // ?preview=<task>: a teacher looks at a task before giving it to a class; nothing is saved or handed in
++  App.taskId = id('task') || id('preview') || (q && q.has('review') ? '-' : null);
++  App.reviewId = id('review'); // a teacher looks at a handed-in program
++  App.taskUser = App.taskId ? id('u') : null;
++  App.taskError = [App.taskId, App.reviewId, App.taskUser].includes('-');
++  App.scoped = name => (App.taskId ? `${name}-task-${App.taskId}${App.preview ? '-preview' : App.reviewId ? '-review-' + App.reviewId : ''}${App.taskUser ? '-u-' + App.taskUser : ''}` : name);
+   App.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+ 
+   // ---------- 3-vectors ----------
+diff --git a/js/editor.js b/js/editor.js
+index bb88946..bb0b72f 100644
+--- a/js/editor.js
++++ b/js/editor.js
+@@ -39,7 +39,7 @@
+   const $e = id => ui.root.querySelector('#ed-' + id);
+   const cur = () => (ui.id ? ui.docs.get(ui.id) || null : null);
+   const st = () => (ui.host && ui.host.status()) || OFF;
+-  const eng = () => App.Auth.isEng();
++  const eng = () => App.Auth.can('program');
+   const norm = s => String(s).replace(/\r\n?/g, '\n');
+   const round3 = x => +x.toFixed(3);
+   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+@@ -223,7 +223,7 @@
+   const running = id => inUse(st(), id);               // also true for the programs that the running one calls
+   const canEdit = d => !!d && eng() && !running(d.id);
+   async function mayEdit(id) {
+-    if (!(await App.Auth.requireEng())) return false;
++    if (!(await App.Auth.requireEng('program'))) return false;
+     if (id && running(id)) { App.toast('This program is running. Stop the program to edit it.', 'warn'); return false; }
+     return true;
+   }
+@@ -1426,6 +1426,7 @@
+   // ==================== parts of the window ====================
+   const sideW = v => (v === 'assistant' ? App.clamp(ui.asstW, 260, Math.max(260, (ui.root.clientWidth || 900) - (ui.narrow ? 64 : 300))) : ui.sideW);
+   function setSide(v) {
++    if (v === 'assistant' && App.taskId && !App.Auth.can('assistant')) { App.toast('The assistant is off in this task.', 'warn'); return; }
+     ui.side = v;
+     $e('side').hidden = !v; $e('split').hidden = !v || ui.narrow;
+     $e('side').style.width = sideW(v) + 'px';
+@@ -1648,7 +1649,7 @@
+       case 'nextprob': return nextProblem();
+       case 'comment': return lineCmd('comment');
+       case 'problems': return setProblems(!ui.prob);
+-      case 'login': return App.Auth.requireEng().then(ok => { if (ok) focus(); });
++      case 'login': return App.Auth.requireEng('program').then(ok => { if (ok) focus(); });
+       case 'mine': case 'theirs': case 'restore': return settle(d, id);
+       case 'dropgone': return d ? drop(d) : null;
+       default: return null;
+@@ -1774,7 +1775,7 @@
+           <div class="in ed-spd" id="ed-spdb"><input id="ed-spd" type="text" inputmode="decimal" aria-label="Speed" title="Speed" autocomplete="off"><span class="u" id="ed-spdu">%</span></div>${t('teach', App.icon('teach'), 'Store the present robot position and insert a motion line', 'Teach position')}</div>
+       </div>
+       <div class="ed-body">
+-        <nav class="ed-act" aria-label="Side bar">${side('explorer', IC.files, 'Programs')}${side('search', IC.search, 'Search in all programs')}${side('positions', App.icon('teach'), 'Positions')}${side('lines', IC.lines, 'Line library')}${side('assistant', IC.chat, 'Assistant')}</nav>
++        <nav class="ed-act" aria-label="Side bar">${side('explorer', IC.files, 'Programs')}${side('search', IC.search, 'Search in all programs')}${side('positions', App.icon('teach'), 'Positions')}${side('lines', IC.lines, 'Line library')}${App.taskId ? '' : side('assistant', IC.chat, 'Assistant')}</nav>
+         <aside class="ed-side" id="ed-side">
+           <div class="ed-pane" id="ed-p-explorer">
+             <div class="ed-ph">Programs</div>
+@@ -1953,7 +1954,7 @@
+     status: () => st(),
+     call: (cmd, args) => call(cmd, args),
+     toast: (m, k, ms) => App.toast(m, k, ms),
+-    eng, requireEng: () => App.Auth.requireEng(),
++    eng, requireEng: () => App.Auth.requireEng('program'),
+     // open program with cursor and selection, or null
+     current() {
+       const d = cur();
+diff --git a/js/link.js b/js/link.js
+index e9ed99b..c4992c1 100644
+--- a/js/link.js
++++ b/js/link.js
+@@ -2,7 +2,7 @@
+ // The simulator serves its program host; the other window gets a proxy with the same interface.
+ 'use strict';
+ (function () {
+-  const CHANNEL = 'armctrl-link', TIMEOUT = 4000, LOST = 3000; // [ms]
++  const CHANNEL = App.scoped('armctrl-link'), TIMEOUT = 4000, LOST = 3000; // [ms]
+   const SLOW = { check: 40000, solve: 10000, configs: 10000, run: 10000, load: 10000, setCell: 10000 }; // commands that calculate or read the library
+   const CMDS = ['load', 'run', 'hold', 'stop', 'pose', 'goto', 'check', 'solve', 'xyz', 'scene', 'cell', 'setCell', 'configs', 'dock'];
+   const OFFLINE = { online: false, robotId: null, robotName: '', programId: null, state: 'idle', active: false, line: -1, msg: '', simRunning: false, estop: false, replay: false,
+diff --git a/js/main.js b/js/main.js
+index e97c970..c5db1bc 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -133,15 +133,15 @@
+     return Object.assign({}, st.project, { robotName: st.rb.name, payload: s.payload, control: s.control, modifiedAt: new Date().toISOString(), program: App.Control.getProgram(), thumb: thumb(),
+       axes: s.cfg.map(c => { const o = {}; P.KEYS.forEach(k => { o[k] = c[k]; }); return o; }) });
+   }
+-  async function store(rec) {
++  async function store(rec, quiet) {
+     try { await App.Projects.put(rec); }
+     catch (e) { App.toast('The simulation could not be saved: ' + (e.message || e), 'error', 8000); return false; }
+     if (st.project && st.project.id !== rec.id) App.emit('project');
+     Object.assign(st.project, rec); dirty = false;
+-    App.emit('project'); App.toast(`"${rec.name}" saved.`, 'ok', 2000);
++    App.emit('project'); if (!quiet) App.toast(`"${rec.name}" saved.`, 'ok', 2000);
+     return true;
+   }
+-  async function save() { return st.project ? store(record()) : false; }
++  async function save(quiet) { return st.project ? store(record(), quiet === true) : false; }
+   async function saveAs() {
+     if (!st.project) return false;
+     let name = '';
+@@ -211,7 +211,7 @@
+     catch (e) { document.body.innerHTML = `<p style="padding:40px">The 3D view cannot start: ${esc(e.message)} ArmCtrl needs WebGL. Turn on hardware acceleration or use another browser.</p>`; throw e; }
+     await refreshRobots();
+     $('.app').hidden = true;
+-    App.Shell.showStart();
++    if (App.Task) await App.Task.start(); else App.Shell.showStart();
+     window.addEventListener('beforeunload', e => { if (dirty || App.Editor.unsaved()) { App.Editor.flush(); e.preventDefault(); e.returnValue = ''; } });
+     App.Link.serve(App.ProgHost);
+     requestAnimationFrame(frame); background();
+diff --git a/js/programming.js b/js/programming.js
+index c7404ca..b6019ff 100644
+--- a/js/programming.js
++++ b/js/programming.js
+@@ -4,11 +4,12 @@
+   const { $ } = App, NAME = 'ArmCtrl Programming';
+   const user = $('#pgUser');
+   const paintUser = () => {
+-    const eng = App.Auth.isEng();
++    const eng = App.Auth.can('program');
+     user.textContent = eng ? 'Engineer – log out' : 'Operator – log in';
+     user.title = eng ? 'Log out to the operator level' : 'Log in as engineer to edit programs';
+   };
+   user.addEventListener('click', () => { if (App.Auth.isEng()) App.Auth.logout(); else App.Auth.requireEng(); });
++  user.hidden = !!App.taskId; // a task has no user levels
+   App.on('user', paintUser);
+   paintUser();
+ 
+@@ -29,7 +30,7 @@
+   const id = new URLSearchParams(location.search).get('id');
+   if (id) open(id);
+   // the simulator asks for a program while this window is open already
+-  if (window.BroadcastChannel) new BroadcastChannel('armctrl-programming').onmessage = e => { if (e.data && e.data.t === 'open' && typeof e.data.id === 'string') { App.Editor.open(e.data.id); window.focus(); } };
++  if (window.BroadcastChannel) new BroadcastChannel(App.scoped('armctrl-programming')).onmessage = e => { if (e.data && e.data.t === 'open' && typeof e.data.id === 'string') { App.Editor.open(e.data.id); window.focus(); } };
+ 
+   // moves the editor into the main window
+   const dock = $('#pgDock');
+diff --git a/js/programs.js b/js/programs.js
+index 127677e..8c036f2 100644
+--- a/js/programs.js
++++ b/js/programs.js
+@@ -1,7 +1,7 @@
+ // Robot program library: storage (IndexedDB) shared by all windows, validation, search and program files.
+ 'use strict';
+ (function () {
+-  const DB = 'armctrl-programs', STORE = 'programs', CHANNEL = 'armctrl-programs';
++  const DB = App.scoped('armctrl-programs'), STORE = 'programs', CHANNEL = App.scoped('armctrl-programs');
+   const N = 6, MAX_SRC = 500000;
+   const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$/, ID_RE = /^[A-Za-z0-9_.-]{1,100}$/, POS_RE = /^P\d{3}$/;
+   const CTRL_RE = /[\u0000-\u001f\u007f]/;
+diff --git a/js/projects.js b/js/projects.js
+index 13893b6..2529e3b 100644
+--- a/js/projects.js
++++ b/js/projects.js
+@@ -1,7 +1,7 @@
+ // Simulation projects: storage (IndexedDB), strict validation and the .armctrl file format.
+ 'use strict';
+ (function () {
+-  const DB = 'armctrl-projects', STORE = 'projects';
++  const DB = App.scoped('armctrl-projects'), STORE = 'projects';
+   const N = 6, FORMAT = 'armctrl-project', VERSION = 1;
+   const ENVS = ['studio', 'workshop', 'dark'], SPEEDS = [25, 50, 100];
+   const ID_RE = /^[A-Za-z0-9_.-]{1,100}$/, POS_RE = /^P\d{3}$/;
+diff --git a/js/shell.js b/js/shell.js
+index 2da8feb..ba0a6e3 100644
+--- a/js/shell.js
++++ b/js/shell.js
+@@ -17,7 +17,7 @@
+ 
+   // ---------- windows ----------
+   const WIN = {
+-    left: { tabs: [['tree', 'Model tree', 'tree'], ['move', 'Move', 'teach'], ['run', 'Simulation run', 'run']], size: 330, min: 260, w: 340, h: 620 },
++    left: { tabs: App.taskId ? [['task', App.reviewId ? 'Review' : 'Task', 'table'], ['move', 'Move', 'teach'], ['tree', 'Model', 'tree'], ['run', 'Replay', 'run']] : [['tree', 'Model tree', 'tree'], ['move', 'Move', 'teach'], ['run', 'Simulation run', 'run']], size: 330, min: 260, w: 340, h: 620 },
+     right: { tabs: [['control', 'Simulation control', 'play']], size: 380, min: 310, w: 400, h: 680 },
+     code: { tabs: [['code', 'Programming', 'program']], size: 640, min: 440, w: 820, h: 620 },
+     bottom: { tabs: [['trend', 'Trend', 'chart'], ['tuning', 'Tuning', 'stepresp'], ['alarms', 'Alarms', 'alarm']], size: 340, min: 160, w: 800, h: 360 },
+@@ -131,7 +131,7 @@
+   // Programming opens in its own window; an open one comes to the front as it is. Only when the editor is already in
+   // this window, a program is opened here.
+   let progWin = null;
+-  const desktop = /Electron/.test(navigator.userAgent), progCh = window.BroadcastChannel ? new BroadcastChannel('armctrl-programming') : null;
++  const desktop = /Electron/.test(navigator.userAgent), progCh = window.BroadcastChannel ? new BroadcastChannel(App.scoped('armctrl-programming')) : null;
+   function openProgramming(id) {
+     if (lay.code.shown && id) { dockProgramming(id); return; }
+     if (lay.code.shown) popOut(); else openSeparate(id);
+@@ -140,7 +140,7 @@
+     const tell = () => { if (id && progCh) progCh.postMessage({ t: 'open', id }); };
+     if (!desktop && progWin && !progWin.closed) { progWin.focus(); tell(); return true; }
+     const g = id ? null : open() && App.Control.getProgram(), first = id || (g && g.id);
+-    const w = window.open('programming.html' + (first ? '?id=' + encodeURIComponent(first) : ''), 'armctrl-programming', `popup,width=${Math.min(1280, screen.availWidth)},height=${Math.min(860, screen.availHeight)}`);
++    const w = window.open('programming.html?' + new URLSearchParams(Object.assign({}, App.taskId && { [App.preview ? 'preview' : 'task']: App.taskId }, App.reviewId && { review: App.reviewId }, App.taskUser && { u: App.taskUser }, first && { id: first })), App.scoped('armctrl-programming'), `popup,width=${Math.min(1280, screen.availWidth)},height=${Math.min(860, screen.availHeight)}`);
+     if (w) { progWin = w; w.focus(); return true; }
+     if (desktop) { tell(); return true; } // the desktop program answers null when it brings the open window to the front
+     App.toast('The browser blocked the new window, so the editor opens here. Allow pop-up windows for this page to use a separate window.', 'warn', 8000);
+@@ -165,14 +165,14 @@
+   const C = () => App.Control, S = () => App.Session;
+   // the workstation is only edited in its own window
+   async function editWorkstation() {
+-    if (!(await requireEng()) || !open()) return;
++    if (!(await requireEng('cell')) || !open()) return;
+     if (!App.Cells || !App.Cells.edit) { App.toast('The workstation window is not available.', 'error'); return; }
+     App.Cells.edit({ mode: 'sim' });
+   }
+   const MENUS = {
+     view: () => [{ label: 'Position readout', on: !$('#hud').hidden, act: () => { $('#hud').hidden = !$('#hud').hidden; ls.set('hud', !$('#hud').hidden); live(); } },
+       { label: 'Reset window layout', act: resetLayout }],
+-    help: () => [{ label: 'Keyboard and mouse', act: shortcutsHelp }, { label: 'Self-test', act: runSelfTest }, { label: 'Change engineer password', act: App.Auth.changePassword }, { sep: true }, { label: 'About ArmCtrl', act: about }],
++    help: () => [{ label: 'Keyboard and mouse', act: shortcutsHelp }, { label: 'Self-test', act: runSelfTest }, ...(App.taskId ? [] : [{ label: 'Change engineer password', act: App.Auth.changePassword }]), { sep: true }, { label: 'About ArmCtrl', act: about }],
+   };
+   let menu = null; // { id, btn, items }
+   function closeMenu(focus) { if (!menu) return; const b = menu.btn; menu = null; $('#menu').hidden = true; b.classList.remove('on'); b.setAttribute('aria-expanded', 'false'); if (focus) b.focus(); }
+@@ -279,7 +279,7 @@
+   function keys(e) {
+     const mod = $('#modal').classList.contains('open') || e.defaultPrevented, k = e.key, ctrl = e.ctrlKey || e.metaKey, l = k.toLowerCase();
+     if (k === 'F5' || k === 'F9' || (ctrl && !e.altKey && ['s', 'o', 'n'].includes(l))) e.preventDefault(); else return;
+-    if (mod) return;
++    if (mod || (App.taskId && ctrl && (l !== 's' || e.shiftKey))) return; // a task has no other simulations
+     if (ctrl && l === 'n') App.Start.show('new');
+     else if (ctrl && l === 'o') showStart();
+     else if (!open() || !$('#start').hidden) return;
+diff --git a/js/store.js b/js/store.js
+index 9bb1c88..03b8221 100644
+--- a/js/store.js
++++ b/js/store.js
+@@ -24,9 +24,9 @@
+     });
+   };
+   const ls = {
+-    get(k, def = null) { try { const v = localStorage.getItem('armctrl.' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
+-    set(k, v) { try { localStorage.setItem('armctrl.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+-    del(k) { try { localStorage.removeItem('armctrl.' + k); } catch (e) { /* ignore */ } },
++    get(k, def = null) { try { const v = localStorage.getItem(App.scoped('armctrl') + '.' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
++    set(k, v) { try { localStorage.setItem(App.scoped('armctrl') + '.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
++    del(k) { try { localStorage.removeItem(App.scoped('armctrl') + '.' + k); } catch (e) { /* ignore */ } },
+   };
+   App.Store = {
+     listRobots: () => tx('readonly', s => s.getAll()).catch(() => []),
+diff --git a/js/task.js b/js/task.js
+new file mode 100644
+index 0000000..b5bd8be
+--- /dev/null
++++ b/js/task.js
+@@ -0,0 +1,180 @@
++// Task mode: app.html?task=<id> opens a school task in the normal simulator.
++// app.html?task=<id>&review=<submission> opens a handed-in program for the teacher: the same simulator with the tab "Review".
++// Adds the tab "Task" on the left, the state of saving and "Hand in" in the top bar. Everything else is ArmCtrl as it is.
++'use strict';
++(function () {
++  const id = App.taskId;
++  if (!id) return;
++  const { $, esc, icon } = App, ls = App.Store.ls;
++  const T = { task: null, res: null, busy: false, handed: null, main: null };
++
++  // ---------- all windows of this task ----------
++  // Before the work is read, every other window (programming window, second tab) stores its text.
++  const sync = window.BroadcastChannel ? new BroadcastChannel(App.scoped('armctrl-flush')) : null, answers = new Map();
++  const flushHere = async () => { if (App.Editor && App.Editor.flush) await App.Editor.flush(); return !(App.Editor && App.Editor.unsaved()); };
++  if (sync) sync.onmessage = async e => {
++    const m = e.data; if (!m) return;
++    if (m.ask) { sync.postMessage({ here: m.ask }); let ok = false; try { ok = await flushHere(); } catch (x) { console.error(x); } sync.postMessage({ done: m.ask, ok }); return; }
++    const a = answers.get(m.here || m.done); if (!a) return;
++    if (m.here) a.here++; else { a.done++; if (!m.ok) a.bad = true; }
++  };
++  async function flushAll() {
++    let ok = await flushHere();
++    if (sync) {
++      const n = Date.now() + '-' + Math.random(), a = { here: 0, done: 0, bad: false }; answers.set(n, a); sync.postMessage({ ask: n });
++      const t = Date.now(), wait = ms => new Promise(x => setTimeout(x, ms));
++      await wait(250); while (a.done < a.here && Date.now() - t < 4000) await wait(50);
++      answers.delete(n); if (a.bad || a.done < a.here) ok = false;
++    }
++    if (!ok) throw new Error('A program is not saved. Open the editor and choose which version to keep.');
++  }
++  // The school part sets App.TaskStore before this file (js/school/task-store.js): the demo reads tasks/ and keeps everything in this browser.
++  // Two functions exist only there: draft() gives { work, savedAt } or null, saveDraft(work) gives savedAt.
++  const store = App.TaskStore || {
++    user: { name: 'Luka Vidmar' }, home: 'index.html', teacherHome: 'index.html', // with the classroom: school.html#/s/tasks and school.html#/t/home
++    load: async () => { const r = await fetch(`tasks/${id}.json`); if (!r.ok) throw new Error('This task does not exist.'); return r.json(); },
++    handIn: async work => { if (!ls.set('handed', { at: new Date().toISOString(), work })) throw new Error('This browser has no space left.'); },
++    handed: async () => ls.get('handed', null),
++    submission: async s => { const r = await fetch(`tasks/${s}.json`); if (!r.ok) throw new Error('This program does not exist.'); return r.json(); },
++    returnPoints: async (s, r) => { if (!ls.set('returned', Object.assign({ s }, r))) throw new Error('This browser has no space left.'); }, // r: { points, grade, message, again }; grade is null without a grade
++    grades: true, // false when the class works without grades
++  };
++
++  const review = App.reviewId, preview = App.preview, own = !review && !preview;
++  // The workstation window (workstation.html) does not know tasks yet, so 'cell' stays locked even with rules.editWorkstation.
++  const can = what => what === 'program' || (what === 'assistant' && !review && !!(T.task && T.task.rules.assistant));
++
++  // The main program of the task, whatever is loaded in the simulator at the moment. It comes from the library, where the editor saves.
++  async function mainProgram() {
++    const r = T.main && await App.Programs.get(T.main); if (r) return r;
++    const g = App.Control.getProgram(), n = g && await App.Programs.get(g.id); // the student deleted it: the loaded program takes its place
++    if (!n) throw new Error('There is no program. Create one in the editor and run it once.');
++    T.main = n.id; ls.set('main', n.id); return n;
++  }
++  // all = also the programs that are not called yet: for the draft, so nothing is missing on another computer
++  async function work(all = false) {
++    await flushAll();
++    const r = await mainProgram(), pick = p => ({ name: p.name, src: p.src, pos: p.pos }), rid = App.state.project.robotId,
++      subs = all ? (await App.Programs.list()).filter(p => p.id !== r.id && p.robotId === rid) : (await App.Programs.closure(Object.assign({}, r, { robotId: rid }))).list;
++    return { format: 'armctrl-work', version: 1, main: pick(r), subs: subs.map(pick) };
++  }
++  async function check() {
++    if (T.busy) return;
++    T.busy = true; T.res = null; paint();
++    try { T.res = await App.Check.evaluate(App, T.task, await work()); } catch (e) { App.toast(e.message, 'error', 6000); }
++    T.busy = false; paint(); const b = $('#tkCheck'); if (b && (!document.activeElement || document.activeElement === document.body)) b.focus();
++  }
++  async function handIn() {
++    try {
++      const m = await mainProgram(), again = T.handed ? '<p>This replaces the program you handed in before.</p>' : '';
++      if (!(await App.Shell.confirm('Hand in this program?', `<p>${esc(m.name)}</p>${again}`, 'Hand in'))) return;
++      await store.handIn(await work()); T.handed = { at: new Date().toISOString() }; bar(); App.toast('Handed in. Your teacher can see it now.', 'ok', 5000);
++    } catch (e) { App.toast('Not handed in: ' + e.message, 'error', 8000); }
++  }
++
++  // ---------- tab "Review" ----------
++  function paintReview() {
++    const t = T.task, r = T.res, s = T.sub;
++    $('#pTask').innerHTML = `<div class="scroll tk"><h3>${esc(s.student)}</h3><p class="tk-h">${esc(t.title)}</p>${list()}
++      <div class="tk-p"><label for="tkP">Points</label><input id="tkP" type="number" min="0" max="${r ? r.max : 0}" value="${r ? r.points : ''}"><span>of ${r ? r.max : ''}</span></div>
++      ${store.grades === false ? '' : `<div class="tk-p"><label for="tkG">Grade</label><select id="tkG"><option value="">None</option>${[5, 4, 3, 2, 1].map(g => `<option>${g}</option>`).join('')}</select></div>`}
++      <label for="tkM">Message</label><textarea id="tkM" rows="4" maxlength="2000"></textarea>
++      <button class="pri" id="tkRet"${r ? '' : ' disabled'}>Return</button><button id="tkAgain"${r ? '' : ' disabled'}>Ask for changes</button></div>`;
++    const send = again => async () => {
++      const v = $('#tkP').value.trim(), p = Number(v); if (!v || !Number.isFinite(p) || p < 0 || p > T.res.max) { App.toast(`Enter points from 0 to ${T.res.max}.`, 'error'); return; }
++      try { await store.returnPoints(review, { points: p, grade: again || !$('#tkG') ? null : Number($('#tkG').value) || null, message: $('#tkM').value.trim(), again }); App.toast(again ? 'Sent back for changes.' : `Returned with ${p} points.`, 'ok', 4000); } catch (e) { App.toast(e.message, 'error', 6000); }
++    };
++    $('#tkRet').addEventListener('click', send(false)); $('#tkAgain').addEventListener('click', send(true));
++  }
++
++  // ---------- tab "Task" ----------
++  // "needs": a check that is fulfilled but gives no points yet, because a more important one is missing (thin tick)
++  const missing = c => { const o = c.needs && T.res ? T.task.checks.findIndex(x => x.id === c.needs) : -1; return o >= 0 && !T.res.checks[o].ok ? T.task.checks[o] : null; };
++  const list = () => `<ul class="tk-c">${T.task.checks.map((c, i) => { const x = T.res && T.res.checks[i], w = x && x.ok && missing(c); return `<li class="${x ? (w ? 'wait' : x.ok ? 'ok' : 'no') : ''}" style="--i:${i}"><span class="tk-m">${x ? icon(x.ok ? 'check' : 'close') : ''}</span><span><b>${esc(T.task.labels[c.id])}</b>${x && !x.ok ? `<i>${esc(x.info)}</i>` : ''}</span></li>`; }).join('')}</ul>`;
++  function result() {
++    const r = T.res; if (r.checks.every(c => c.ok)) return 'All done. You can hand it in.';
++    const m = T.task.checks.map(missing).find(Boolean);
++    return m ? `Still missing: ${T.task.labels[m.id]}.` : `${r.checks.filter(c => c.ok).length} of ${r.checks.length} done.`;
++  }
++  function paint() {
++    const t = T.task, el = $('#pTask'), r = T.res; if (!t) return;
++    if (review) { paintReview(); return; }
++    el.innerHTML = `<div class="scroll tk"><h3>${esc(t.title)}</h3><p>${esc(t.text)}</p>${(t.hints || []).map(h => `<p class="tk-h">${esc(h)}</p>`).join('')}
++      ${list()}
++      <button id="tkCheck"${T.busy ? ' disabled' : ''}>${T.busy ? 'Checking…' : 'Check'}</button>
++      ${r ? `<p class="tk-r" role="status">${esc(result())}</p>` : ''}</div>`;
++    $('#tkCheck').addEventListener('click', check);
++  }
++
++  // ---------- top bar ----------
++  let state = 'Saved';
++  function bar() { const s = $('#tkSaved'); if (s) s.textContent = state; const h = $('#tkHand span'); if (h) h.textContent = T.handed ? 'Hand in again' : 'Hand in'; }
++  function initBar() {
++    const f = $('#bFile'), n = f.cloneNode(false); n.innerHTML = icon('back') + `<span>${preview ? 'Back' : review ? 'Class' : 'My tasks'}</span>`; n.title = 'Back'; n.classList.add('tk-back');
++    f.replaceWith(n); n.addEventListener('click', () => { location.href = own ? store.home : store.teacherHome; });
++    $('#bSave').hidden = true; $('#bModel').hidden = true; $('#bUser').hidden = true;
++    const w = document.createElement('div'); w.className = 'tk-bar';
++    if (!own) { w.innerHTML = `<span class="tk-user">${esc(store.teacher || 'Ana Kovač')}</span>`; $('#bEstop').before(w); return; }
++    w.innerHTML = `<span id="tkSaved" role="status"></span><button id="tkHand">${icon('export')}<span></span></button><span class="tk-user">${esc(store.user.name)}</span>`;
++    $('#bEstop').before(w); $('#tkHand').addEventListener('click', handIn); bar();
++  }
++  // autosave: 2 s after the last change
++  let timer = 0;
++  // "dirty" stays in this browser until the server has the work: opening the task again sends it, and sign-out can warn
++  function touch() { state = 'Saving…'; bar(); if (own) ls.set('dirty', Date.now()); clearTimeout(timer); timer = setTimeout(async () => { await save(); bar(); }, 2000); }
++  async function save() {
++    try {
++      if (!(await App.Session.save(true))) { state = 'Not saved'; return; }
++      const at = ls.get('dirty', 0);
++      if (own && store.saveDraft) ls.set('draftAt', await store.saveDraft(await work(true)));
++      if (own && ls.get('dirty', 0) === at) ls.del('dirty');
++      state = 'Saved';
++    } catch (e) { console.warn(e); state = store.saveDraft ? 'Only saved on this computer' : 'Not saved'; }
++  }
++
++  // removes everything of this review, so a program that was handed in again never mixes with the one before
++  async function clear(pid) {
++    for (const p of await App.Programs.list()) await App.Programs.remove(p.id);
++    if (await App.Projects.get(pid)) await App.Projects.remove(pid);
++  }
++  async function open() {
++    if (App.taskError) throw new Error('This address is not complete.');
++    T.task = await store.load(); T.handed = own ? await store.handed() : null;
++    if (review) T.sub = await store.submission(review);
++    const t = T.task, r = t.record, pid = 'task-' + id;
++    if (!own) await clear(pid);
++    let p = await App.Projects.get(pid), from = review ? T.sub.work : t.start;
++    // work from another computer: newer than what is here
++    const d = own && store.draft ? await store.draft() : null, time = x => Date.parse(x) || 0;
++    if (d && (!p || (!ls.get('dirty', 0) && time(d.savedAt) !== time(ls.get('draftAt', null)) && time(d.savedAt) > time(p.modifiedAt)))) { await clear(pid); p = null; from = d.work; ls.set('draftAt', d.savedAt); }
++    T.main = ls.get('main', null);
++    if (!p) {
++      const def = App.Session.getDef(r.robotId), m = from.main;
++      await App.Programs.addSubs(from.subs, null, r.robotId, def.name);
++      const main = await App.Programs.put(App.Programs.create({ name: await App.Programs.uniqueName(m.name, r.robotId), robotId: r.robotId, robotName: def.name, src: m.src, pos: m.pos }));
++      T.main = main.id; ls.set('main', main.id);
++      p = App.Projects.create({ name: t.title, robotId: r.robotId, robotName: def.name, payload: r.payload, speedPct: r.speedPct, demo: false, cell: r.cell, tools: r.tools, tool: r.tool });
++      Object.assign(p, { id: pid, control: r.control, program: { id: main.id, name: main.name, src: main.src, pos: main.pos } });
++      if (r.lengths) p.lengths = r.lengths;
++      await App.Projects.put(p);
++    }
++    if (review) T.res = await App.Check.evaluate(App, t, T.sub.work);
++    if (!App.Session.open(p)) throw new Error('The task could not be opened.');
++    initBar(); paint(); App.Shell.openWindow('left', 'task');
++    App.on('changed', touch); // in a review this only keeps the browser from asking when the teacher leaves
++    if (!review) App.on('programs', () => { T.res = null; paint(); touch(); });
++    if (own) {
++      if (ls.get('dirty', 0)) touch();
++      document.addEventListener('visibilitychange', () => { if (document.hidden && ls.get('dirty', 0)) { clearTimeout(timer); save().then(bar); } });
++    }
++  }
++  async function start() {
++    try { await open(); } catch (e) {
++      console.warn(e);
++      const d = document.createElement('div'); d.className = 'tk-err';
++      d.innerHTML = `<h1>This can't be opened</h1><p>${esc(e.message)}</p><a href="${esc(own ? store.home : store.teacherHome)}">Back</a>`;
++      const a = $('.app'); if (a) a.hidden = true; document.body.append(d); d.querySelector('a').focus();
++    }
++  }
++  App.Task = { can, start, check, work, handIn, get result() { return T.res; } };
++})();
+diff --git a/js/trend.js b/js/trend.js
+index c96e2e3..d47f940 100644
+--- a/js/trend.js
++++ b/js/trend.js
+@@ -261,7 +261,7 @@
+     g.font = '14px "Segoe UI",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+     const w = g.measureText(text).width + 20;
+     g.fillStyle = '#fff'; g.fillRect((W - w) / 2, H / 2 - 13, w, 26);
+-    g.fillStyle = '#566272'; g.fillText(text, W / 2, H / 2);
++    g.fillStyle = '#5F5D5B'; g.fillText(text, W / 2, H / 2);
+   }
+   // one plot; c: { x, y, w, h } of the plot area
+   function cell(g, src, axes, c, j0, j1, showX) {
+@@ -278,7 +278,7 @@
+     const sx = c.w / (t1 - t0), Y = v => c.y + (hi - v) / (hi - lo) * c.h;
+     // grid and scales
+     g.font = FONT; g.lineWidth = 1; g.fillStyle = '#fff'; g.fillRect(c.x, c.y, c.w, c.h);
+-    g.strokeStyle = '#E3E7EB'; g.fillStyle = '#566272';
++    g.strokeStyle = '#E8E6E5'; g.fillStyle = '#5F5D5B';
+     const xt = ticks(t0, t1, c.w / 80), yt = ticks(lo, hi, Math.max(2, c.h / 32));
+     g.beginPath();
+     xt.out.forEach(v => { const x = Math.round(c.x + (v - t0) * sx) + 0.5; g.moveTo(x, c.y); g.lineTo(x, c.y + c.h); });
+@@ -287,7 +287,7 @@
+     g.textAlign = 'right'; g.textBaseline = 'middle';
+     yt.out.forEach(v => g.fillText(v.toFixed(yt.d), c.x - 5, Y(v)));
+     if (showX) { g.textAlign = 'center'; g.textBaseline = 'top'; xt.out.forEach(v => { const x = c.x + (v - t0) * sx; if (x < c.x + c.w - 8) g.fillText(v.toFixed(xt.d) + ' s', x, c.y + c.h + 5); }); }
+-    g.strokeStyle = '#9AA4B0'; g.strokeRect(c.x + 0.5, c.y + 0.5, c.w, c.h);
++    g.strokeStyle = '#8A8886'; g.strokeRect(c.x + 0.5, c.y + 0.5, c.w, c.h);
+     // curves
+     g.save(); g.beginPath(); g.rect(c.x, c.y, c.w, c.h); g.clip(); g.lineJoin = 'round';
+     for (const k of axes) {
+@@ -298,19 +298,19 @@
+     g.restore();
+     // caption and latest values
+     const last = j1 - 1, val = k => (last >= j0 ? fmt(value(src, last, k, sig.a, sig.b), sig.d) : '');
+-    g.font = '600 12px "Segoe UI",sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#1D2733';
++    g.font = '600 12px "Segoe UI",sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#272727';
+     const single = axes.length === 1, cap = single ? `J${axes[0] + 1}` : '';
+     let x = c.x;
+-    if (single) { g.fillStyle = COLORS[axes[0]]; g.fillRect(x, c.y - 14, 9, 9); g.fillStyle = '#1D2733'; g.fillText(cap, x + 14, c.y - 9); x += 34; }
++    if (single) { g.fillStyle = COLORS[axes[0]]; g.fillRect(x, c.y - 14, 9, 9); g.fillStyle = '#272727'; g.fillText(cap, x + 14, c.y - 9); x += 34; }
+     const head = single ? `${val(axes[0])} ${val(axes[0]) && sig.unit}` : `${sig.label} [${sig.unit}]`;
+     g.font = single ? FONT : '12px "Segoe UI",sans-serif'; g.fillText(head, x, c.y - 9);
+-    if (pos && c.w > 330) { g.font = '12px "Segoe UI",sans-serif'; g.textAlign = 'right'; g.fillStyle = '#566272'; g.fillText('solid: position   dashed: setpoint', c.x + c.w, c.y - 9); }
++    if (pos && c.w > 330) { g.font = '12px "Segoe UI",sans-serif'; g.textAlign = 'right'; g.fillStyle = '#5F5D5B'; g.fillText('solid: position   dashed: setpoint', c.x + c.w, c.y - 9); }
+     if (!single && last >= j0) {
+       const wide = cv.clientWidth - c.x - c.w > 60, tags = axes.map(k => ({ k, y: Y(value(src, last, k, sig.a, sig.b)) })).sort((a, b) => a.y - b.y), gap = Math.min(15, c.h / tags.length);
+       tags.forEach((t, i) => { t.y = Math.max(t.y, c.y + 6 + i * gap, i ? tags[i - 1].y + gap : 0); });
+       for (let i = tags.length - 1, max = c.y + c.h - 4; i >= 0; i--, max -= gap) if (tags[i].y > max) tags[i].y = max;
+       g.font = FONT; g.textAlign = 'left';
+-      tags.forEach(t => { g.fillStyle = COLORS[t.k]; g.fillRect(c.x + c.w + 6, t.y - 4, 8, 8); g.fillStyle = '#1D2733'; g.fillText(`J${t.k + 1}${wide ? ' ' + val(t.k) : ''}`, c.x + c.w + 17, t.y); });
++      tags.forEach(t => { g.fillStyle = COLORS[t.k]; g.fillRect(c.x + c.w + 6, t.y - 4, 8, 8); g.fillStyle = '#272727'; g.fillText(`J${t.k + 1}${wide ? ' ' + val(t.k) : ''}`, c.x + c.w + 17, t.y); });
+     }
+   }
+   // polyline with the smallest and largest value of every pixel column
+@@ -348,7 +348,7 @@
+     cells.forEach(q => {
+       const x = q.x + (ts - range[0]) / w * q.w;
+       if (x < q.x - 1 || x > q.x + q.w + 1) return;
+-      g.strokeStyle = '#566272'; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(x) + 0.5, q.y); g.lineTo(Math.round(x) + 0.5, q.y + q.h); g.stroke();
++      g.strokeStyle = '#5F5D5B'; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(x) + 0.5, q.y); g.lineTo(Math.round(x) + 0.5, q.y + q.h); g.stroke();
+       q.axes.forEach(k => {
+         const v = value(src, j, k, sig.a, sig.b);
+         g.fillStyle = COLORS[k]; g.beginPath(); g.arc(x, q.y + (q.hi - v) / (q.hi - q.lo) * q.h, 3.5, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.stroke();
+diff --git a/js/viewer.js b/js/viewer.js
+index 01cc9e0..74afc9a 100644
+--- a/js/viewer.js
++++ b/js/viewer.js
+@@ -273,7 +273,7 @@ void main(){
+       const R = reach, segs = 96;
+       for (let i = 0; i < segs; i += 2) {
+         const a0 = i / segs * 2 * Math.PI, a1 = (i + 1) / segs * 2 * Math.PI;
+-        line([R * Math.cos(a0), R * Math.sin(a0), 0.0005], [R * Math.cos(a1), R * Math.sin(a1), 0.0005], [0, 0.47, 0.54, this.disp.reach ? 0.75 : 0]);
++        line([R * Math.cos(a0), R * Math.sin(a0), 0.0005], [R * Math.cos(a1), R * Math.sin(a1), 0.0005], [0.15, 0.15, 0.15, this.disp.reach ? 0.75 : 0]);
+       }
+       this.gridCount = { grid: (2 * N + 1) * 4, total: v.length / 7 };
+       const data = new Float32Array(v);
+@@ -611,7 +611,7 @@ void main(){
+       let tx = o[0] - w / 2, ty = o[1] + 17;
+       for (let g = 0; g < 8 && placed.some(r => tx < r[0] + r[2] && r[0] < tx + w && Math.abs(r[1] - ty) < 14); g++) ty += 14;
+       placed.push([tx, ty, w]);
+-      return s + `<circle cx="${o[0].toFixed(1)}" cy="${o[1].toFixed(1)}" r="2.6" fill="#1D2733"/><text x="${o[0].toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" font-family="Segoe UI,sans-serif" fill="#1D2733" stroke="#fff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${App.esc(name)}</text>`;
++      return s + `<circle cx="${o[0].toFixed(1)}" cy="${o[1].toFixed(1)}" r="2.6" fill="#272727"/><text x="${o[0].toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" font-family="Segoe UI,sans-serif" fill="#272727" stroke="#fff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${App.esc(name)}</text>`;
+     }
+     framesSvg(k) {
+       const w = this.world, used = [];
+@@ -642,12 +642,12 @@ void main(){
+           if (!p) { ok = false; break; }
+           d += (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+         }
+-        if (ok) s += `<path d="${d}" fill="none" stroke="#00788A" stroke-width="2.2" marker-end="url(#arw)" pointer-events="none"/>`;
++        if (ok) s += `<path d="${d}" fill="none" stroke="#272727" stroke-width="2.2" marker-end="url(#arw)" pointer-events="none"/>`;
+       }
+       // tool point (selected as "tool" in the model tree)
+       if (this.sel === rb.n) {
+         const p = k.project(App.Tf.apply(this.T[rb.tcp.body], rb.tcp.point));
+-        if (p) s += `<g pointer-events="none" stroke="#00788A" stroke-width="2" fill="none"><circle cx="${p[0]}" cy="${p[1]}" r="9"/><path d="M${p[0] - 15} ${p[1]}h30M${p[0]} ${p[1] - 15}v30"/></g>`;
++        if (p) s += `<g pointer-events="none" stroke="#272727" stroke-width="2" fill="none"><circle cx="${p[0]}" cy="${p[1]}" r="9"/><path d="M${p[0] - 15} ${p[1]}h30M${p[0]} ${p[1] - 15}v30"/></g>`;
+       }
+       if (this.disp.labels) {
+         const placed = [];
+@@ -659,17 +659,17 @@ void main(){
+           placed.push([tx, ty]);
+           const on = i === this.sel, label = 'J' + (i + 1);
+           s += `<g class="jt" data-j="${i}"><title>${App.esc(rb.joints[i].name)}</title>
+-            <line x1="${p[0]}" y1="${p[1]}" x2="${tx}" y2="${ty + 9}" stroke="#5B6776" stroke-width="1"/>
+-            <circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="#5B6776"/>
+-            <rect x="${tx}" y="${ty}" width="30" height="18" fill="${on ? '#00788A' : '#fff'}" stroke="#00788A" stroke-width="1.5"/>
+-            <text x="${tx + 15}" y="${ty + 13}" text-anchor="middle" font-size="12" font-weight="700" font-family="Consolas,monospace" fill="${on ? '#fff' : '#00788A'}">${label}</text></g>`;
++            <line x1="${p[0]}" y1="${p[1]}" x2="${tx}" y2="${ty + 9}" stroke="#676564" stroke-width="1"/>
++            <circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="#676564"/>
++            <rect x="${tx}" y="${ty}" width="30" height="18" fill="${on ? '#272727' : '#fff'}" stroke="#272727" stroke-width="1.5"/>
++            <text x="${tx + 15}" y="${ty + 13}" text-anchor="middle" font-size="12" font-weight="700" font-family="Consolas,monospace" fill="${on ? '#fff' : '#272727'}">${label}</text></g>`;
+         });
+       }
+       // name of the object under the pointer
+       const hv = this.hoverItem != null && this.items.find(x => x.id === this.hoverItem);
+       if (hv && hv.mesh.box && !this.edit) {
+         const b = hv.mesh.box, p = k.project(App.Tf.apply(hv.it.T, [(b.mn[0] + b.mx[0]) / 2, (b.mn[1] + b.mx[1]) / 2, b.mx[2]]));
+-        if (p) { const w = hv.name.length * 7 + 14; s += `<g pointer-events="none"><rect x="${p[0] - w / 2}" y="${p[1] - 30}" width="${w}" height="20" rx="2" fill="#fff" stroke="#9AA4B0"/><text x="${p[0]}" y="${p[1] - 16}" text-anchor="middle" font-size="12" font-family="Segoe UI,sans-serif" fill="#1D2733">${App.esc(hv.name)}</text></g>`; }
++        if (p) { const w = hv.name.length * 7 + 14; s += `<g pointer-events="none"><rect x="${p[0] - w / 2}" y="${p[1] - 30}" width="${w}" height="20" rx="2" fill="#fff" stroke="#8A8886"/><text x="${p[0]}" y="${p[1] - 16}" text-anchor="middle" font-size="12" font-family="Segoe UI,sans-serif" fill="#272727">${App.esc(hv.name)}</text></g>`; }
+       }
+       if (this.edit) s += this.edit.overlay(k);
+       const o = [46, k.H - 62];
+@@ -677,7 +677,7 @@ void main(){
+         const sx = V.dot(v, k.right) * 30, sy = -V.dot(v, k.up) * 30;
+         return `<line x1="${o[0]}" y1="${o[1]}" x2="${o[0] + sx}" y2="${o[1] + sy}" stroke="${col}" stroke-width="2"/><text x="${o[0] + sx * 1.3 - 3}" y="${o[1] + sy * 1.3 + 4}" fill="${col}" font-size="11" font-family="Consolas,monospace">${n}</text>`;
+       }).join('');
+-      this.ov.innerHTML = `<defs><marker id="arw" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#00788A"/></marker></defs>`
++      this.ov.innerHTML = `<defs><marker id="arw" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#272727"/></marker></defs>`
+         + `<g pointer-events="none">${tri}</g>` + s + this.viewCube(k);
+     }
+     viewCube(k) {
+@@ -687,7 +687,7 @@ void main(){
+       const B = [-1, -0.62, 0.62, 1];
+       let out = '', ring = '';
+       for (let i = 0; i <= 64; i++) { const a = i / 64 * 2 * Math.PI, p = sp([1.75 * Math.cos(a), 1.75 * Math.sin(a), -1]); ring += (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }
+-      out += `<path d="${ring}" fill="rgba(255,255,255,.55)" stroke="#AAB4BF" stroke-width="1" pointer-events="none"/>`;
++      out += `<path d="${ring}" fill="rgba(255,255,255,.55)" stroke="#B4B2B1" stroke-width="1" pointer-events="none"/>`;
+       for (const F of FACES.slice().sort((a, b) => V.dot(a.n, Vw) - V.dot(b.n, Vw))) {
+         const vis = V.dot(F.n, Vw); if (vis <= 0.02) continue;
+         const L = Math.min(255, Math.round(226 + 28 * vis));
+@@ -697,9 +697,9 @@ void main(){
+           out += `<polygon class="vc" data-d="${dir.join(',')}" points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}" fill="rgb(${L},${L},${Math.min(255, L + 3)})"/>`;
+         }
+         const c = sp(F.n), U = sv(F.u), Vv = sv(V.mul(F.v, -1)), K = 44;
+-        out += `<text transform="matrix(${U[0] / K},${U[1] / K},${Vv[0] / K},${Vv[1] / K},${c[0]},${c[1]})" text-anchor="middle" dominant-baseline="central" font-family="Segoe UI,sans-serif" font-size="${F.t.length > 5 ? 13 : 15}" font-weight="600" fill="#3B4654" pointer-events="none">${F.t}</text>`;
++        out += `<text transform="matrix(${U[0] / K},${U[1] / K},${Vv[0] / K},${Vv[1] / K},${c[0]},${c[1]})" text-anchor="middle" dominant-baseline="central" font-family="Segoe UI,sans-serif" font-size="${F.t.length > 5 ? 13 : 15}" font-weight="600" fill="#464443" pointer-events="none">${F.t}</text>`;
+       }
+-      out += `<g class="vc-home" transform="translate(${cx - 64} ${cy - 62})"><title>Home view (Home)</title><rect width="24" height="22" rx="2" fill="rgba(255,255,255,.9)" stroke="#AAB4BF"/><path d="M5 11.5L12 5.5L19 11.5M7.5 10V17H16.5V10" fill="none" stroke="#3B4654" stroke-width="1.6" stroke-linejoin="round"/></g>`;
++      out += `<g class="vc-home" transform="translate(${cx - 64} ${cy - 62})"><title>Home view (Home)</title><rect width="24" height="22" rx="2" fill="rgba(255,255,255,.9)" stroke="#B4B2B1"/><path d="M5 11.5L12 5.5L19 11.5M7.5 10V17H16.5V10" fill="none" stroke="#464443" stroke-width="1.6" stroke-linejoin="round"/></g>`;
+       return out;
+     }
+ 
+diff --git a/package.json b/package.json
+index 7bc70e7..cac55ae 100644
+--- a/package.json
++++ b/package.json
+@@ -7,11 +7,23 @@
+   "private": true,
+   "scripts": {
+     "start": "electron .",
+-    "dist": "electron-builder --win --x64"
++    "dist": "electron-builder --win --x64",
++    "serve": "node tools/serve.mjs",
++    "db": "supabase start && node tools/seed-local.mjs",
++    "test:db": "node tests/db.test.mjs",
++    "engine": "node tools/build-engine.mjs",
++    "build:web": "node tools/build-web.mjs",
++    "setup": "node tools/setup.mjs",
++    "verify": "node tools/verify.mjs",
++    "serve:local": "node tools/serve.mjs --local"
+   },
+   "devDependencies": {
+     "electron": "^33.0.0",
+-    "electron-builder": "^25.1.8"
++    "electron-builder": "^25.1.8",
++    "@supabase/supabase-js": "2.121.0",
++    "playwright": "1.66.1",
++    "supabase": "3.8.0",
++    "wrangler": "4.177.0"
+   },
+   "build": {
+     "appId": "io.github.davidkokelj.armctrl",
+@@ -22,6 +34,7 @@
+       "workstation.html",
+       "css/**",
+       "js/**",
++      "tasks/**",
+       "testdata/**",
+       "electron/**",
+       "package.json"
+diff --git a/programming.html b/programming.html
+index ea7bf47..5073a04 100644
+--- a/programming.html
++++ b/programming.html
+@@ -39,6 +39,7 @@
+ <script src="js/link.js"></script>
+ <script src="js/assistant.js"></script>
+ <script src="js/editor.js"></script>
++<script src="js/task.js"></script>
+ <script src="js/programming.js"></script>
+ </body>
+ </html>
+diff --git a/tasks/sample-nika.json b/tasks/sample-nika.json
+new file mode 100644
+index 0000000..1bbc023
+--- /dev/null
++++ b/tasks/sample-nika.json
+@@ -0,0 +1,87 @@
++{
++ "student": "Nika Golob",
++ "work": {
++  "format": "armctrl-work",
++  "version": 1,
++  "main": {
++   "name": "PICK AND PLACE",
++   "src": "' Pick and place: puts the parts from the table into the bin\n' Robot: FANUC LR Mate 200iD/4S\n' Called programs: HOME, PICK PART, PLACE PART\nCALL HOME\n' gripper\nTOOL 1\nHAND OPEN\n' --- Part 1: above the part, take it, above the bin, drop it\nMOVJ P001 VJ=50.00\nCALL PICK PART\nMOVJ P011 VJ=50.00\nCALL PLACE PART\n' --- Part 2: above the part, take it, above the bin, drop it\nMOVJ P002 VJ=50.00\nCALL PICK PART\nMOVJ P012 VJ=50.00\nCALL PLACE PART\n' --- Part 3: above the part, take it, above the bin, drop it\nMOVJ P003 VJ=50.00\nCALL PICK PART\nMOVJ P013 VJ=50.00\nCALL PLACE PART\nCALL HOME\nMSG All parts are in the bin\nEND\n",
++   "pos": {
++    "P001": [
++     -16.543,
++     17.534,
++     -36.179,
++     0,
++     -36.288,
++     -16.543
++    ],
++    "P011": [
++     71.489,
++     16.674,
++     -54.013,
++     0,
++     -19.312,
++     -18.511
++    ],
++    "P002": [
++     0,
++     15.314,
++     -39.276,
++     0,
++     -35.412,
++     0
++    ],
++    "P012": [
++     75.168,
++     24.337,
++     -40.875,
++     0.001,
++     -24.788,
++     -14.833
++    ],
++    "P003": [
++     16.543,
++     17.534,
++     -36.179,
++     0,
++     -36.287,
++     16.543
++    ],
++    "P013": [
++     77.646,
++     32.171,
++     -26.761,
++     0.001,
++     -31.068,
++     -12.355
++    ]
++   }
++  },
++  "subs": [
++   {
++    "name": "HOME",
++    "src": "' HOME: moves all axes to the home position\nMOVJ P001 VJ=30.00\nEND\n",
++    "pos": {
++     "P001": [
++      0,
++      0,
++      0,
++      0,
++      -90,
++      0
++     ]
++    }
++   },
++   {
++    "name": "PICK PART",
++    "src": "' PICK PART: takes the part below the gripper\n' Start: the tool centre point is 80 mm above the middle of the part\nFRAME BASE\nIMOV Z=-80.0 V=150.0\nHAND CLOSE\nIMOV Z=80.0 V=250.0\nEND\n",
++    "pos": {}
++   },
++   {
++    "name": "PLACE PART",
++    "src": "' PLACE PART: lets the part fall into the bin\nFRAME BASE\nIMOV Z=-40.0 V=200.0\nHAND OPEN\nIMOV Z=40.0 V=300.0\nEND\n",
++    "pos": {}
++   }
++  ]
++ }
++}
+\ No newline at end of file
+diff --git a/tasks/three-parts.json b/tasks/three-parts.json
+new file mode 100644
+index 0000000..f4c5a42
+--- /dev/null
++++ b/tasks/three-parts.json
+@@ -0,0 +1,297 @@
++{
++ "format": "armctrl-task",
++ "version": 1,
++ "title": "Three parts into the bin",
++ "text": "Take the three orange parts from the table and put them into the blue bin.",
++ "record": {
++  "robotId": "fanuc-lrmate-200id-4s",
++  "lengths": null,
++  "payload": 0,
++  "control": "pid",
++  "speedPct": 50,
++  "cell": {
++   "name": "Pick and place",
++   "objects": [
++    {
++     "id": "table",
++     "type": "table",
++     "name": "Table",
++     "size": [
++      159,
++      257,
++      99
++     ],
++     "p": [
++      303,
++      0,
++      0
++     ],
++     "r": [
++      0,
++      0,
++      0
++     ],
++     "color": "#9AA3AB",
++     "part": false,
++     "mass": 0,
++     "speed": 0
++    },
++    {
++     "id": "part1",
++     "type": "box",
++     "name": "Part 1",
++     "size": [
++      40,
++      40,
++      40
++     ],
++     "p": [
++      303,
++      -90,
++      99
++     ],
++     "r": [
++      0,
++      0,
++      0
++     ],
++     "color": "#D9822B",
++     "part": true,
++     "mass": 0.3,
++     "speed": 0
++    },
++    {
++     "id": "part2",
++     "type": "box",
++     "name": "Part 2",
++     "size": [
++      40,
++      40,
++      40
++     ],
++     "p": [
++      303,
++      0,
++      99
++     ],
++     "r": [
++      0,
++      0,
++      0
++     ],
++     "color": "#D9822B",
++     "part": true,
++     "mass": 0.3,
++     "speed": 0
++    },
++    {
++     "id": "part3",
++     "type": "box",
++     "name": "Part 3",
++     "size": [
++      40,
++      40,
++      40
++     ],
++     "p": [
++      303,
++      90,
++      99
++     ],
++     "r": [
++      0,
++      0,
++      0
++     ],
++     "color": "#D9822B",
++     "part": true,
++     "mass": 0.3,
++     "speed": 0
++    },
++    {
++     "id": "bin",
++     "type": "bin",
++     "name": "Bin",
++     "size": [
++      180,
++      240,
++      80
++     ],
++     "p": [
++      76,
++      287,
++      0
++     ],
++     "r": [
++      0,
++      0,
++      0
++     ],
++     "color": "#3F6E9A",
++     "part": false,
++     "mass": 0,
++     "speed": 0
++    }
++   ],
++   "frames": [
++    {
++     "n": 1,
++     "name": "Table corner",
++     "p": [
++      223.5,
++      -128.5,
++      99
++     ],
++     "r": [
++      0,
++      0,
++      0
++     ]
++    }
++   ]
++  },
++  "tools": [
++   {
++    "type": "gripper",
++    "name": "Gripper",
++    "tcp": [
++     0,
++     0,
++     102,
++     0,
++     0,
++     0
++    ],
++    "set": true
++   }
++  ],
++  "tool": 0
++ },
++ "start": {
++  "main": {
++   "name": "MY PROGRAM",
++   "src": "' Three parts into the bin\nCALL HOME\nTOOL 1\nHAND OPEN\n' Part 1\nMOVJ P001 VJ=50.00\n\nEND\n",
++   "pos": {
++    "P001": [
++     -16.543,
++     17.534,
++     -36.179,
++     0,
++     -36.288,
++     -16.543
++    ],
++    "P011": [
++     71.489,
++     16.674,
++     -54.013,
++     0,
++     -19.312,
++     -18.511
++    ],
++    "P002": [
++     0,
++     15.314,
++     -39.276,
++     0,
++     -35.412,
++     0
++    ],
++    "P012": [
++     75.168,
++     24.337,
++     -40.875,
++     0.001,
++     -24.788,
++     -14.833
++    ],
++    "P003": [
++     16.543,
++     17.534,
++     -36.179,
++     0,
++     -36.287,
++     16.543
++    ],
++    "P013": [
++     77.646,
++     32.171,
++     -26.761,
++     0.001,
++     -31.068,
++     -12.355
++    ]
++   }
++  },
++  "subs": [
++   {
++    "name": "HOME",
++    "src": "' HOME: moves all axes to the home position\nMOVJ P001 VJ=30.00\nEND\n",
++    "pos": {
++     "P001": [
++      0,
++      0,
++      0,
++      0,
++      -90,
++      0
++     ]
++    }
++   },
++   {
++    "name": "PICK PART",
++    "src": "' PICK PART: takes the part below the gripper\n' Start: the tool centre point is 80 mm above the middle of the part\nFRAME BASE\nIMOV Z=-80.0 V=150.0\nHAND CLOSE\nIMOV Z=80.0 V=250.0\nEND\n",
++    "pos": {}
++   },
++   {
++    "name": "PLACE PART",
++    "src": "' PLACE PART: lets the part fall into the bin\nFRAME BASE\nIMOV Z=-40.0 V=200.0\nHAND OPEN\nIMOV Z=40.0 V=300.0\nEND\n",
++    "pos": {}
++   }
++  ]
++ },
++ "checks": [
++  {
++   "id": "c1",
++   "type": "program_ends",
++   "points": 2,
++   "needs": "c3"
++  },
++  {
++   "id": "c2",
++   "type": "no_collision",
++   "points": 2,
++   "needs": "c3"
++  },
++  {
++   "id": "c3",
++   "type": "parts_in",
++   "object": "bin",
++   "count": 3,
++   "points": 4
++  },
++  {
++   "id": "c4",
++   "type": "time_max",
++   "seconds": 40,
++   "points": 2,
++   "needs": "c3"
++  }
++ ],
++ "rules": {
++  "editWorkstation": false,
++  "assistant": false,
++  "late": true,
++  "attempts": 3
++ },
++ "hints": [
++  "P001 to P003 are above the parts, P011 to P013 above the bin.",
++  "The programs HOME, PICK PART and PLACE PART are ready. Use CALL."
++ ],
++ "due": "2027-01-15T23:59:00+01:00",
++ "labels": {
++  "c1": "The program runs to its end",
++  "c2": "No collision",
++  "c3": "All 3 parts are in the bin",
++  "c4": "Finished in 40 s or less"
++ }
++}
+\ No newline at end of file

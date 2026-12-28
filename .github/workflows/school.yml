@@ -1,0 +1,23 @@
+# Tests of the classroom with a real Supabase in Docker. Free for public repositories. Uses no secrets.
+name: School
+on:
+  push:
+    paths: ['supabase/**', 'js/**', 'css/**', 'tasks/**', 'tests/**', 'tools/**', 'school.html', 'app.html', 'package.json', '.github/workflows/school.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: 'school-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npm run engine && npm run db
+      - run: npm run test:db
+      - run: npm run verify
+        if: ${{ hashFiles('tests/e2e.mjs') != '' }}

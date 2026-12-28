@@ -1,2 +1,11 @@
 node_modules/
 dist/
+# classroom: keys and personal data never go to GitHub
+.env*
+!.env.setup.example
+dist-web/
+backups/
+.wrangler/
+supabase/.temp/
+supabase/.branches/
+.claude/settings.local.json
