@@ -52,7 +52,7 @@ A second agent tried to break the classroom on the test system. It could not rea
 | Many tries for a code at the same moment | Lock added |
 | A school with 2 places can teach 4 students by archiving and opening classes in turn | Left: never more than 2 at the same time |
 | Deleting the account gives new attempts for tasks (not for tests) | Left: the new account needs a place, and the old work is gone |
-| A teacher who left can still read the own archived classes | Left: the finished database test needs it, because the teacher deletes the classes. Decide this before selling |
+| A teacher who left can still read the own archived classes | Stays so: decided by David, 2026-12-28. The classes are closed and can only be read or deleted |
 
 Tests for this: `tests/accounts.test.mjs` (`npm run test:accounts`), E17, E18.
 
