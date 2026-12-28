@@ -15,6 +15,7 @@
     "build:web": "node tools/build-web.mjs",
     "setup": "node tools/setup.mjs",
     "verify": "node tools/verify.mjs",
+    "backup": "node tools/backup.mjs",
     "serve:local": "node tools/serve.mjs --local"
   },
   "devDependencies": {

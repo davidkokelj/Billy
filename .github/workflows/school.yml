@@ -19,5 +19,6 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run engine && npm run db
       - run: npm run test:db
+      - run: npm run backup -- --local
       - run: npm run verify
         if: ${{ hashFiles('tests/e2e.mjs') != '' }}

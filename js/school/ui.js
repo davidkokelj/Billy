@@ -54,11 +54,11 @@
   // ask({ title, text, ok, fields: [field], check: async () => value }) → value, or null when it was closed
   function ask(o) {
     return new Promise(done => {
-      const err = h('p', { class: 'err', role: 'alert' }), okB = h('button', { type: 'submit', class: 'btn pri' }, o.ok || t('ok')), title = 'd' + (++ids); let val = null;
+      const err = h('p', { class: 'err', role: 'alert' }), okB = h('button', { type: 'submit', class: 'btn pri' }, o.ok || t('ok')), title = 'd' + (++ids), from = document.activeElement; let val = null;
       const d = h('dialog', { 'aria-labelledby': title }, h('form', { method: 'dialog' }, h('h2', { id: title }, o.title), o.text && h('p', {}, o.text), (o.fields || []).map(f => f.box || f), err,
         h('div', { class: 'bs' }, o.only ? null : h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, o.no || t('cancel')), okB)));
       d.querySelector('form').addEventListener('submit', e => { e.preventDefault(); err.textContent = ''; busy(okB, async () => { val = o.check ? await o.check() : true; d.close(); }, x => { err.textContent = x; }); });
-      d.addEventListener('close', () => { d.remove(); done(val); });
+      d.addEventListener('close', () => { d.remove(); done(val); setTimeout(() => { if (from && from.isConnected && document.activeElement === document.body) from.focus(); }); });   // the button is disabled until now
       document.body.append(d); d.showModal(); const f = d.querySelector('input,textarea,select'); if (!f) okB.focus();
     });
   }

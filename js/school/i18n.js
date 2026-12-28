@@ -15,7 +15,7 @@ window.App = window.App || {};
     cancel: 'Cancel', save: 'Save', ok: 'OK', edit: 'Edit', done: 'Done', add: 'Add', copy: 'Copy', copied: 'Copied.', saved: 'Saved.', loading: 'Loading', again: 'Try again',
     // student
     nextTask: 'Next task', openTask: 'Open task', due: 'Due {date}', points: 'Points', of: 'of {n}', tests: 'Tests', todo: 'To do', grades: 'Grades', show: 'Show {name}',
-    progress: '{done} of {all} done', progressWait: '{done} of {all} done, {wait} waiting', minutes: '{n} minutes', noTasks: 'No tasks yet.', handedInAt: 'Handed in {date}', late: 'Late',
+    progress: '{done} of {all} done', progressWait: '{done} of {all} done, {wait} waiting', minutes: '{n} minutes', noTasks: 'No tasks yet.', noTodo: 'Nothing to do.', handedInAt: 'Handed in {date}', late: 'Late',
     sNew: 'Not started', sStarted: 'Started', sWaiting: 'Waiting', sRedo: 'Change needed', sOver: 'Time is over',
     testTitle: 'Start the test?', testText: 'The test takes {n} minutes. The time starts now.', start: 'Start',
     tasksDone: 'tasks done', pointsSmall: 'points', average: 'average grade', results: 'Results', task: 'Task', grade: 'Grade', fromTeacher: 'From your teacher',
@@ -46,7 +46,7 @@ window.App = window.App || {};
     menu: 'Glavni meni', home: 'Domov', tasks: 'Naloge', students: 'Učenci', settings: 'Nastavitve', licences: 'Licence', teacherEntry: 'Učitelj', profile: 'Profil', hi: 'Živjo, {name}', class: 'Razred',
     cancel: 'Prekliči', save: 'Shrani', ok: 'V redu', edit: 'Uredi', done: 'Končano', add: 'Dodaj', copy: 'Kopiraj', copied: 'Kopirano.', saved: 'Shranjeno.', loading: 'Nalaganje', again: 'Poskusi znova',
     nextTask: 'Naslednja naloga', openTask: 'Odpri nalogo', due: 'Rok: {date}', points: 'Točke', of: 'od {n}', tests: 'Testi', todo: 'Za narediti', grades: 'Ocene', show: 'Pokaži: {name}',
-    progress: 'Končano: {done} od {all}', progressWait: 'Končano: {done} od {all}, čaka: {wait}', minutes: 'Minut: {n}', noTasks: 'Nalog še ni.', handedInAt: 'Oddano {date}', late: 'Zamuda',
+    progress: 'Končano: {done} od {all}', progressWait: 'Končano: {done} od {all}, čaka: {wait}', minutes: 'Minut: {n}', noTasks: 'Nalog še ni.', noTodo: 'Vse je narejeno.', handedInAt: 'Oddano {date}', late: 'Zamuda',
     sNew: 'Ni začeto', sStarted: 'Začeto', sWaiting: 'Čaka', sRedo: 'Treba popraviti', sOver: 'Čas je potekel',
     testTitle: 'Začneš test?', testText: 'Čas za test: {n} min. Čas začne teči zdaj.', start: 'Začni',
     tasksDone: 'končanih nalog', pointsSmall: 'točk', average: 'povprečna ocena', results: 'Rezultati', task: 'Naloga', grade: 'Ocena', fromTeacher: 'Od učitelja',
