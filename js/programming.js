@@ -4,11 +4,12 @@
   const { $ } = App, NAME = 'ArmCtrl Programming';
   const user = $('#pgUser');
   const paintUser = () => {
-    const eng = App.Auth.isEng();
+    const eng = App.Auth.can('program');
     user.textContent = eng ? 'Engineer – log out' : 'Operator – log in';
     user.title = eng ? 'Log out to the operator level' : 'Log in as engineer to edit programs';
   };
   user.addEventListener('click', () => { if (App.Auth.isEng()) App.Auth.logout(); else App.Auth.requireEng(); });
+  user.hidden = !!App.taskId; // a task has no user levels
   App.on('user', paintUser);
   paintUser();
 
@@ -29,7 +30,7 @@
   const id = new URLSearchParams(location.search).get('id');
   if (id) open(id);
   // the simulator asks for a program while this window is open already
-  if (window.BroadcastChannel) new BroadcastChannel('armctrl-programming').onmessage = e => { if (e.data && e.data.t === 'open' && typeof e.data.id === 'string') { App.Editor.open(e.data.id); window.focus(); } };
+  if (window.BroadcastChannel) new BroadcastChannel(App.scoped('armctrl-programming')).onmessage = e => { if (e.data && e.data.t === 'open' && typeof e.data.id === 'string') { App.Editor.open(e.data.id); window.focus(); } };
 
   // moves the editor into the main window
   const dock = $('#pgDock');

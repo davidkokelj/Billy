@@ -4,7 +4,7 @@
 .cf-row{display:flex;align-items:center;gap:9px;min-height:33px;padding:3px 0;border-bottom:1px solid var(--line2)}
 .cf-list .cf-row:hover,.cf-list .cf-row:focus-within{background:var(--panel2)}
 .cf-list .cf-row:last-child{border-bottom:0}
-.cf-dot{flex:none;width:14px;height:14px;border:1px solid #7E8996;border-radius:50%;background:#fff}
+.cf-dot{flex:none;width:14px;height:14px;border:1px solid #898786;border-radius:50%;background:#fff}
 .cf-row.on .cf-dot{border:4px solid var(--accent)}
 .cf-row.no .cf-dot{background:var(--panel2);border-color:var(--line)}
 .cf-t{flex:1;min-width:0;font-size:13px;line-height:17px;overflow-wrap:anywhere}

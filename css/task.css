@@ -1,0 +1,31 @@
+/* Task mode (js/task.js) */
+.tk{padding:16px 16px 24px}
+.tk h3,.tk b{overflow-wrap:anywhere}
+.tk h3{font-size:18px;font-weight:600;margin-bottom:8px}
+.tk p{font-size:15px;line-height:1.5;margin-bottom:8px}
+.tk .tk-h{color:var(--muted);font-size:14px}
+.tk-c{list-style:none;margin:16px 0;border-top:1px solid var(--line2)}
+.tk-c li{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line2)}
+.tk-c b{font-weight:500;font-size:15px}.tk-c i{display:block;font-style:normal;font-size:13px;color:var(--muted)}
+.tk-m{width:22px;height:22px;border:2px solid #8A8886;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff}
+.tk-m .ic{width:14px;height:14px;stroke-width:2.6}
+.tk-c .ok .tk-m{background:var(--ok);border-color:var(--ok)}.tk-c .no .tk-m{background:#fff;border-color:var(--alarm);color:var(--alarm)}
+.tk-c .wait .tk-m{border-color:var(--ok);color:var(--ok)}
+.tk-c .ok .tk-m,.tk-c .no .tk-m,.tk-c .wait .tk-m{animation:tk-in .2s calc(var(--i)*120ms) cubic-bezier(.05,.7,.1,1) backwards}
+@keyframes tk-in{from{transform:scale(.6);opacity:0}}
+.tk #tkCheck{width:100%;min-height:40px;font-weight:600;border-color:var(--accent);color:var(--accent-d)}
+.tk .tk-r{margin-top:12px;font-weight:600}
+.topbar .tk-back .ic{width:16px;height:16px}
+.tk-bar{margin-left:auto;display:flex;align-items:center;gap:14px;flex:none}
+.tk-bar #tkSaved{color:#D5CDCB;font-size:13px}
+.topbar #tkHand{background:#F2B5BA;border-color:#F2B5BA;color:var(--accent-d);font-weight:600;padding:0 16px}
+.topbar #tkHand:hover{background:var(--accent-l)}
+.tk-user{font-size:14px}
+@media (max-width:1250px){.tk-user,.topbar .ttl span{display:none}}
+.tk label{font-weight:600;font-size:15px}
+.tk-p{display:flex;align-items:center;gap:10px;margin:0 0 16px;font-size:17px}.tk-p label{margin-right:auto;font-size:17px}
+.tk-p input{width:72px;height:40px;font:600 20px inherit;font-size:20px;text-align:right;padding:0 8px;border:1px solid #8A8886;border-radius:3px}
+.tk-p select{width:96px;height:40px;font-size:17px;border:1px solid #8A8886;border-radius:3px}
+.tk textarea{width:100%;margin:6px 0 12px;padding:8px 10px;font:inherit;font-size:15px;border:1px solid #8A8886;border-radius:3px;resize:vertical}
+.tk #tkRet,.tk #tkAgain{width:100%;min-height:40px;font-weight:600;margin-bottom:8px}
+.tk-err{max-width:480px;margin:18vh auto 0;padding:0 24px;font-size:17px;line-height:1.5}.tk-err h1{font-size:28px;margin-bottom:8px}.tk-err p{margin-bottom:16px}

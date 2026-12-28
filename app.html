@@ -7,6 +7,7 @@
 <title>ArmCtrl – robot arm simulator</title>
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/start.css">
+<link rel="stylesheet" href="css/task.css">
 <link rel="stylesheet" href="css/tree.css">
 <link rel="stylesheet" href="css/move.css">
 <link rel="stylesheet" href="css/control.css">
@@ -35,6 +36,7 @@
   <main id="main">
     <div class="rail v" id="r-left"></div>
     <aside class="win" id="w-left">
+      <div class="wpane" data-pane="task" id="pTask" hidden></div>
       <div class="wpane" data-pane="tree" id="pTree"></div>
       <div class="wpane" data-pane="move" id="pMove" hidden></div>
       <div class="wpane" data-pane="run" id="pRun" hidden></div>
@@ -112,6 +114,8 @@
 <script src="js/editor.js"></script>
 <script src="js/start.js"></script>
 <script src="js/device.js"></script>
+<script src="js/check.js"></script>
+<script src="js/task.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

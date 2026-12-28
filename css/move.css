@@ -42,7 +42,7 @@
 
 /* joints */
 .mv-ax{padding:7px 12px 5px 9px;border-bottom:1px solid var(--line2);border-left:3px solid transparent}
-.mv-ax.on{background:#F1F9FA;border-left-color:var(--accent)}
+.mv-ax.on{background:#FDF3F4;border-left-color:var(--accent)}
 .mv-axh{display:flex;align-items:center;gap:8px;min-width:0}
 .mv-axn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px}
 .mv-pv{font:600 15px var(--mono);white-space:nowrap}

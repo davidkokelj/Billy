@@ -273,7 +273,7 @@ void main(){
       const R = reach, segs = 96;
       for (let i = 0; i < segs; i += 2) {
         const a0 = i / segs * 2 * Math.PI, a1 = (i + 1) / segs * 2 * Math.PI;
-        line([R * Math.cos(a0), R * Math.sin(a0), 0.0005], [R * Math.cos(a1), R * Math.sin(a1), 0.0005], [0, 0.47, 0.54, this.disp.reach ? 0.75 : 0]);
+        line([R * Math.cos(a0), R * Math.sin(a0), 0.0005], [R * Math.cos(a1), R * Math.sin(a1), 0.0005], [0.15, 0.15, 0.15, this.disp.reach ? 0.75 : 0]);
       }
       this.gridCount = { grid: (2 * N + 1) * 4, total: v.length / 7 };
       const data = new Float32Array(v);
@@ -611,7 +611,7 @@ void main(){
       let tx = o[0] - w / 2, ty = o[1] + 17;
       for (let g = 0; g < 8 && placed.some(r => tx < r[0] + r[2] && r[0] < tx + w && Math.abs(r[1] - ty) < 14); g++) ty += 14;
       placed.push([tx, ty, w]);
-      return s + `<circle cx="${o[0].toFixed(1)}" cy="${o[1].toFixed(1)}" r="2.6" fill="#1D2733"/><text x="${o[0].toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" font-family="Segoe UI,sans-serif" fill="#1D2733" stroke="#fff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${App.esc(name)}</text>`;
+      return s + `<circle cx="${o[0].toFixed(1)}" cy="${o[1].toFixed(1)}" r="2.6" fill="#272727"/><text x="${o[0].toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" font-family="Segoe UI,sans-serif" fill="#272727" stroke="#fff" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${App.esc(name)}</text>`;
     }
     framesSvg(k) {
       const w = this.world, used = [];
@@ -642,12 +642,12 @@ void main(){
           if (!p) { ok = false; break; }
           d += (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1);
         }
-        if (ok) s += `<path d="${d}" fill="none" stroke="#00788A" stroke-width="2.2" marker-end="url(#arw)" pointer-events="none"/>`;
+        if (ok) s += `<path d="${d}" fill="none" stroke="#272727" stroke-width="2.2" marker-end="url(#arw)" pointer-events="none"/>`;
       }
       // tool point (selected as "tool" in the model tree)
       if (this.sel === rb.n) {
         const p = k.project(App.Tf.apply(this.T[rb.tcp.body], rb.tcp.point));
-        if (p) s += `<g pointer-events="none" stroke="#00788A" stroke-width="2" fill="none"><circle cx="${p[0]}" cy="${p[1]}" r="9"/><path d="M${p[0] - 15} ${p[1]}h30M${p[0]} ${p[1] - 15}v30"/></g>`;
+        if (p) s += `<g pointer-events="none" stroke="#272727" stroke-width="2" fill="none"><circle cx="${p[0]}" cy="${p[1]}" r="9"/><path d="M${p[0] - 15} ${p[1]}h30M${p[0]} ${p[1] - 15}v30"/></g>`;
       }
       if (this.disp.labels) {
         const placed = [];
@@ -659,17 +659,17 @@ void main(){
           placed.push([tx, ty]);
           const on = i === this.sel, label = 'J' + (i + 1);
           s += `<g class="jt" data-j="${i}"><title>${App.esc(rb.joints[i].name)}</title>
-            <line x1="${p[0]}" y1="${p[1]}" x2="${tx}" y2="${ty + 9}" stroke="#5B6776" stroke-width="1"/>
-            <circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="#5B6776"/>
-            <rect x="${tx}" y="${ty}" width="30" height="18" fill="${on ? '#00788A' : '#fff'}" stroke="#00788A" stroke-width="1.5"/>
-            <text x="${tx + 15}" y="${ty + 13}" text-anchor="middle" font-size="12" font-weight="700" font-family="Consolas,monospace" fill="${on ? '#fff' : '#00788A'}">${label}</text></g>`;
+            <line x1="${p[0]}" y1="${p[1]}" x2="${tx}" y2="${ty + 9}" stroke="#676564" stroke-width="1"/>
+            <circle cx="${p[0]}" cy="${p[1]}" r="2.5" fill="#676564"/>
+            <rect x="${tx}" y="${ty}" width="30" height="18" fill="${on ? '#272727' : '#fff'}" stroke="#272727" stroke-width="1.5"/>
+            <text x="${tx + 15}" y="${ty + 13}" text-anchor="middle" font-size="12" font-weight="700" font-family="Consolas,monospace" fill="${on ? '#fff' : '#272727'}">${label}</text></g>`;
         });
       }
       // name of the object under the pointer
       const hv = this.hoverItem != null && this.items.find(x => x.id === this.hoverItem);
       if (hv && hv.mesh.box && !this.edit) {
         const b = hv.mesh.box, p = k.project(App.Tf.apply(hv.it.T, [(b.mn[0] + b.mx[0]) / 2, (b.mn[1] + b.mx[1]) / 2, b.mx[2]]));
-        if (p) { const w = hv.name.length * 7 + 14; s += `<g pointer-events="none"><rect x="${p[0] - w / 2}" y="${p[1] - 30}" width="${w}" height="20" rx="2" fill="#fff" stroke="#9AA4B0"/><text x="${p[0]}" y="${p[1] - 16}" text-anchor="middle" font-size="12" font-family="Segoe UI,sans-serif" fill="#1D2733">${App.esc(hv.name)}</text></g>`; }
+        if (p) { const w = hv.name.length * 7 + 14; s += `<g pointer-events="none"><rect x="${p[0] - w / 2}" y="${p[1] - 30}" width="${w}" height="20" rx="2" fill="#fff" stroke="#8A8886"/><text x="${p[0]}" y="${p[1] - 16}" text-anchor="middle" font-size="12" font-family="Segoe UI,sans-serif" fill="#272727">${App.esc(hv.name)}</text></g>`; }
       }
       if (this.edit) s += this.edit.overlay(k);
       const o = [46, k.H - 62];
@@ -677,7 +677,7 @@ void main(){
         const sx = V.dot(v, k.right) * 30, sy = -V.dot(v, k.up) * 30;
         return `<line x1="${o[0]}" y1="${o[1]}" x2="${o[0] + sx}" y2="${o[1] + sy}" stroke="${col}" stroke-width="2"/><text x="${o[0] + sx * 1.3 - 3}" y="${o[1] + sy * 1.3 + 4}" fill="${col}" font-size="11" font-family="Consolas,monospace">${n}</text>`;
       }).join('');
-      this.ov.innerHTML = `<defs><marker id="arw" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#00788A"/></marker></defs>`
+      this.ov.innerHTML = `<defs><marker id="arw" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#272727"/></marker></defs>`
         + `<g pointer-events="none">${tri}</g>` + s + this.viewCube(k);
     }
     viewCube(k) {
@@ -687,7 +687,7 @@ void main(){
       const B = [-1, -0.62, 0.62, 1];
       let out = '', ring = '';
       for (let i = 0; i <= 64; i++) { const a = i / 64 * 2 * Math.PI, p = sp([1.75 * Math.cos(a), 1.75 * Math.sin(a), -1]); ring += (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }
-      out += `<path d="${ring}" fill="rgba(255,255,255,.55)" stroke="#AAB4BF" stroke-width="1" pointer-events="none"/>`;
+      out += `<path d="${ring}" fill="rgba(255,255,255,.55)" stroke="#B4B2B1" stroke-width="1" pointer-events="none"/>`;
       for (const F of FACES.slice().sort((a, b) => V.dot(a.n, Vw) - V.dot(b.n, Vw))) {
         const vis = V.dot(F.n, Vw); if (vis <= 0.02) continue;
         const L = Math.min(255, Math.round(226 + 28 * vis));
@@ -697,9 +697,9 @@ void main(){
           out += `<polygon class="vc" data-d="${dir.join(',')}" points="${pts.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}" fill="rgb(${L},${L},${Math.min(255, L + 3)})"/>`;
         }
         const c = sp(F.n), U = sv(F.u), Vv = sv(V.mul(F.v, -1)), K = 44;
-        out += `<text transform="matrix(${U[0] / K},${U[1] / K},${Vv[0] / K},${Vv[1] / K},${c[0]},${c[1]})" text-anchor="middle" dominant-baseline="central" font-family="Segoe UI,sans-serif" font-size="${F.t.length > 5 ? 13 : 15}" font-weight="600" fill="#3B4654" pointer-events="none">${F.t}</text>`;
+        out += `<text transform="matrix(${U[0] / K},${U[1] / K},${Vv[0] / K},${Vv[1] / K},${c[0]},${c[1]})" text-anchor="middle" dominant-baseline="central" font-family="Segoe UI,sans-serif" font-size="${F.t.length > 5 ? 13 : 15}" font-weight="600" fill="#464443" pointer-events="none">${F.t}</text>`;
       }
-      out += `<g class="vc-home" transform="translate(${cx - 64} ${cy - 62})"><title>Home view (Home)</title><rect width="24" height="22" rx="2" fill="rgba(255,255,255,.9)" stroke="#AAB4BF"/><path d="M5 11.5L12 5.5L19 11.5M7.5 10V17H16.5V10" fill="none" stroke="#3B4654" stroke-width="1.6" stroke-linejoin="round"/></g>`;
+      out += `<g class="vc-home" transform="translate(${cx - 64} ${cy - 62})"><title>Home view (Home)</title><rect width="24" height="22" rx="2" fill="rgba(255,255,255,.9)" stroke="#B4B2B1"/><path d="M5 11.5L12 5.5L19 11.5M7.5 10V17H16.5V10" fill="none" stroke="#464443" stroke-width="1.6" stroke-linejoin="round"/></g>`;
       return out;
     }
 

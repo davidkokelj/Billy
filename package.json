@@ -7,11 +7,23 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win --x64"
+    "dist": "electron-builder --win --x64",
+    "serve": "node tools/serve.mjs",
+    "db": "supabase start && node tools/seed-local.mjs",
+    "test:db": "node tests/db.test.mjs",
+    "engine": "node tools/build-engine.mjs",
+    "build:web": "node tools/build-web.mjs",
+    "setup": "node tools/setup.mjs",
+    "verify": "node tools/verify.mjs",
+    "serve:local": "node tools/serve.mjs --local"
   },
   "devDependencies": {
     "electron": "^33.0.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "@supabase/supabase-js": "2.121.0",
+    "playwright": "1.66.1",
+    "supabase": "3.8.0",
+    "wrangler": "4.177.0"
   },
   "build": {
     "appId": "io.github.davidkokelj.armctrl",
@@ -22,6 +34,7 @@
       "workstation.html",
       "css/**",
       "js/**",
+      "tasks/**",
       "testdata/**",
       "electron/**",
       "package.json"

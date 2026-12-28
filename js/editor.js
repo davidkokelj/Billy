@@ -39,7 +39,7 @@
   const $e = id => ui.root.querySelector('#ed-' + id);
   const cur = () => (ui.id ? ui.docs.get(ui.id) || null : null);
   const st = () => (ui.host && ui.host.status()) || OFF;
-  const eng = () => App.Auth.isEng();
+  const eng = () => App.Auth.can('program');
   const norm = s => String(s).replace(/\r\n?/g, '\n');
   const round3 = x => +x.toFixed(3);
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -223,7 +223,7 @@
   const running = id => inUse(st(), id);               // also true for the programs that the running one calls
   const canEdit = d => !!d && eng() && !running(d.id);
   async function mayEdit(id) {
-    if (!(await App.Auth.requireEng())) return false;
+    if (!(await App.Auth.requireEng('program'))) return false;
     if (id && running(id)) { App.toast('This program is running. Stop the program to edit it.', 'warn'); return false; }
     return true;
   }
@@ -1426,6 +1426,7 @@
   // ==================== parts of the window ====================
   const sideW = v => (v === 'assistant' ? App.clamp(ui.asstW, 260, Math.max(260, (ui.root.clientWidth || 900) - (ui.narrow ? 64 : 300))) : ui.sideW);
   function setSide(v) {
+    if (v === 'assistant' && App.taskId && !App.Auth.can('assistant')) { App.toast('The assistant is off in this task.', 'warn'); return; }
     ui.side = v;
     $e('side').hidden = !v; $e('split').hidden = !v || ui.narrow;
     $e('side').style.width = sideW(v) + 'px';
@@ -1648,7 +1649,7 @@
       case 'nextprob': return nextProblem();
       case 'comment': return lineCmd('comment');
       case 'problems': return setProblems(!ui.prob);
-      case 'login': return App.Auth.requireEng().then(ok => { if (ok) focus(); });
+      case 'login': return App.Auth.requireEng('program').then(ok => { if (ok) focus(); });
       case 'mine': case 'theirs': case 'restore': return settle(d, id);
       case 'dropgone': return d ? drop(d) : null;
       default: return null;
@@ -1774,7 +1775,7 @@
           <div class="in ed-spd" id="ed-spdb"><input id="ed-spd" type="text" inputmode="decimal" aria-label="Speed" title="Speed" autocomplete="off"><span class="u" id="ed-spdu">%</span></div>${t('teach', App.icon('teach'), 'Store the present robot position and insert a motion line', 'Teach position')}</div>
       </div>
       <div class="ed-body">
-        <nav class="ed-act" aria-label="Side bar">${side('explorer', IC.files, 'Programs')}${side('search', IC.search, 'Search in all programs')}${side('positions', App.icon('teach'), 'Positions')}${side('lines', IC.lines, 'Line library')}${side('assistant', IC.chat, 'Assistant')}</nav>
+        <nav class="ed-act" aria-label="Side bar">${side('explorer', IC.files, 'Programs')}${side('search', IC.search, 'Search in all programs')}${side('positions', App.icon('teach'), 'Positions')}${side('lines', IC.lines, 'Line library')}${App.taskId ? '' : side('assistant', IC.chat, 'Assistant')}</nav>
         <aside class="ed-side" id="ed-side">
           <div class="ed-pane" id="ed-p-explorer">
             <div class="ed-ph">Programs</div>
@@ -1953,7 +1954,7 @@
     status: () => st(),
     call: (cmd, args) => call(cmd, args),
     toast: (m, k, ms) => App.toast(m, k, ms),
-    eng, requireEng: () => App.Auth.requireEng(),
+    eng, requireEng: () => App.Auth.requireEng('program'),
     // open program with cursor and selection, or null
     current() {
       const d = cur();

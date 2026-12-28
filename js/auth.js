@@ -38,8 +38,8 @@
 
   // ---------- user levels ----------
   let user = 'OPERATOR';
-  const chan = window.BroadcastChannel ? new BroadcastChannel('armctrl-user') : null;
-  const isEng = () => user === 'ENGINEER', stored = () => ls.get('auth', null);
+  const chan = window.BroadcastChannel ? new BroadcastChannel(App.scoped('armctrl-user')) : null;
+  const isEng = () => !App.taskId && user === 'ENGINEER', stored = () => ls.get('auth', null);
   const randSalt = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   const hashPwd = (salt, p) => App.sha256(salt + ':' + p);
   const logEv = m => { const s = App.state && App.state.sim; if (s) s.log('EVENT', -1, m); };
@@ -74,8 +74,11 @@
       return true;
     } }]));
   }
-  async function requireEng() {
-    if (isEng()) return true;
+  // task mode: the student may write the program; what the teacher locked stays locked, a password doesn't help
+  const can = what => isEng() || !!(App.Task && App.Task.can(what));
+  async function requireEng(what) {
+    if (isEng() || can(what)) return true;
+    if (App.taskId) { App.toast('This is fixed in this task.', 'warn'); return false; }
     if (!selfTest()) { App.toast('Password check failed on this computer. Engineer login is disabled.', 'error'); return false; }
     if (!stored()) { if (!(await setPassword('Set engineer password', false))) return false; setUser('ENGINEER'); App.toast('You are logged in as engineer.', 'ok'); return true; }
     const ok = await modal('Engineer login', '<div class="frow"><span>Password</span><input type="password" id="pwIn"></div><div class="msg err" id="pwMsg"></div>',
@@ -91,5 +94,5 @@
   const logout = () => setUser('OPERATOR');
   async function changePassword() { if ((await requireEng()) && (await setPassword('Change engineer password', true))) { App.toast('Password changed.', 'ok'); logEv('Engineer password changed'); } }
 
-  App.Auth = { modal, closeModal, confirm, isEng, requireEng, logout, changePassword, selfTest };
+  App.Auth = { can, modal, closeModal, confirm, isEng, requireEng, logout, changePassword, selfTest };
 })();

@@ -24,9 +24,9 @@
     });
   };
   const ls = {
-    get(k, def = null) { try { const v = localStorage.getItem('armctrl.' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
-    set(k, v) { try { localStorage.setItem('armctrl.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
-    del(k) { try { localStorage.removeItem('armctrl.' + k); } catch (e) { /* ignore */ } },
+    get(k, def = null) { try { const v = localStorage.getItem(App.scoped('armctrl') + '.' + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
+    set(k, v) { try { localStorage.setItem(App.scoped('armctrl') + '.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+    del(k) { try { localStorage.removeItem(App.scoped('armctrl') + '.' + k); } catch (e) { /* ignore */ } },
   };
   App.Store = {
     listRobots: () => tx('readonly', s => s.getAll()).catch(() => []),

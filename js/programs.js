@@ -1,7 +1,7 @@
 // Robot program library: storage (IndexedDB) shared by all windows, validation, search and program files.
 'use strict';
 (function () {
-  const DB = 'armctrl-programs', STORE = 'programs', CHANNEL = 'armctrl-programs';
+  const DB = App.scoped('armctrl-programs'), STORE = 'programs', CHANNEL = App.scoped('armctrl-programs');
   const N = 6, MAX_SRC = 500000;
   const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$/, ID_RE = /^[A-Za-z0-9_.-]{1,100}$/, POS_RE = /^P\d{3}$/;
   const CTRL_RE = /[\u0000-\u001f\u007f]/;

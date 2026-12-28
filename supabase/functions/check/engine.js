@@ -4352,4 +4352,4 @@ const window = { document: { querySelector: () => null, querySelectorAll: () => 
 })(typeof window !== 'undefined' ? window : globalThis);
 
 }).call(window);
-export const App = window.App, VERSION = '1.3.0+fc182170fc';
+export const App = window.App, VERSION = '1.3.0+8630cc4529';

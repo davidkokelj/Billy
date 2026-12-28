@@ -86,7 +86,7 @@
 .tr-tx input{text-align:left;font-family:inherit}
 .tr-st{display:flex;align-items:flex-start;gap:8px;margin:9px 12px 0;padding:7px 9px;border-radius:3px;font-size:13px;line-height:18px}
 .tr-st .ic{margin-top:1px}
-.tr-st.ok{background:#E3F2E4;color:#1B5E20;font-weight:600}
+.tr-st.ok{background:#F9DDE0;color:#272727;font-weight:600}
 .tr-st.no{background:var(--warn-l);border:1px solid var(--warn)}
 .tr-st.no .ic{color:#A97300}
 .tr-end{border-top:1px solid var(--line2)}

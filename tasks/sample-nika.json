@@ -1,0 +1,87 @@
+{
+ "student": "Nika Golob",
+ "work": {
+  "format": "armctrl-work",
+  "version": 1,
+  "main": {
+   "name": "PICK AND PLACE",
+   "src": "' Pick and place: puts the parts from the table into the bin\n' Robot: FANUC LR Mate 200iD/4S\n' Called programs: HOME, PICK PART, PLACE PART\nCALL HOME\n' gripper\nTOOL 1\nHAND OPEN\n' --- Part 1: above the part, take it, above the bin, drop it\nMOVJ P001 VJ=50.00\nCALL PICK PART\nMOVJ P011 VJ=50.00\nCALL PLACE PART\n' --- Part 2: above the part, take it, above the bin, drop it\nMOVJ P002 VJ=50.00\nCALL PICK PART\nMOVJ P012 VJ=50.00\nCALL PLACE PART\n' --- Part 3: above the part, take it, above the bin, drop it\nMOVJ P003 VJ=50.00\nCALL PICK PART\nMOVJ P013 VJ=50.00\nCALL PLACE PART\nCALL HOME\nMSG All parts are in the bin\nEND\n",
+   "pos": {
+    "P001": [
+     -16.543,
+     17.534,
+     -36.179,
+     0,
+     -36.288,
+     -16.543
+    ],
+    "P011": [
+     71.489,
+     16.674,
+     -54.013,
+     0,
+     -19.312,
+     -18.511
+    ],
+    "P002": [
+     0,
+     15.314,
+     -39.276,
+     0,
+     -35.412,
+     0
+    ],
+    "P012": [
+     75.168,
+     24.337,
+     -40.875,
+     0.001,
+     -24.788,
+     -14.833
+    ],
+    "P003": [
+     16.543,
+     17.534,
+     -36.179,
+     0,
+     -36.287,
+     16.543
+    ],
+    "P013": [
+     77.646,
+     32.171,
+     -26.761,
+     0.001,
+     -31.068,
+     -12.355
+    ]
+   }
+  },
+  "subs": [
+   {
+    "name": "HOME",
+    "src": "' HOME: moves all axes to the home position\nMOVJ P001 VJ=30.00\nEND\n",
+    "pos": {
+     "P001": [
+      0,
+      0,
+      0,
+      0,
+      -90,
+      0
+     ]
+    }
+   },
+   {
+    "name": "PICK PART",
+    "src": "' PICK PART: takes the part below the gripper\n' Start: the tool centre point is 80 mm above the middle of the part\nFRAME BASE\nIMOV Z=-80.0 V=150.0\nHAND CLOSE\nIMOV Z=80.0 V=250.0\nEND\n",
+    "pos": {}
+   },
+   {
+    "name": "PLACE PART",
+    "src": "' PLACE PART: lets the part fall into the bin\nFRAME BASE\nIMOV Z=-40.0 V=200.0\nHAND OPEN\nIMOV Z=40.0 V=300.0\nEND\n",
+    "pos": {}
+   }
+  ]
+ }
+}

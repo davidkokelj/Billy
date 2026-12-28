@@ -32,7 +32,7 @@
 .st-newic{display:grid;place-items:center;width:56px;height:56px;background:var(--accent);color:#fff;flex:none}
 .st-layer .st-newic svg.ic{width:30px;height:30px}
 .st-lhead{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:30px;margin:30px 0 8px}
-.st-text{width:100%;height:30px;border:1px solid #9AA4B0;padding:0 8px;font:inherit;color:var(--text);background:#fff}
+.st-text{width:100%;height:30px;border:1px solid #8A8886;padding:0 8px;font:inherit;color:var(--text);background:#fff}
 .st-text:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-l)}
 .st-lhead .st-text{width:240px}
 
@@ -48,7 +48,7 @@
 .st-layer button.st-open:hover{background:transparent}
 .st-layer button.st-open:hover .st-name{color:var(--accent-d);text-decoration:underline}
 .st-ownh,.st-own .st-open{grid-template-columns:72px minmax(0,1.4fr) minmax(0,2.2fr) 130px!important}
-.st-th{display:grid;place-items:center;width:72px;height:54px;background:linear-gradient(#F7F9FB,#E6EAEF);border:1px solid var(--line2);color:var(--muted);overflow:hidden}
+.st-th{display:grid;place-items:center;width:72px;height:54px;background:linear-gradient(#FBF9F8,#EBE9E8);border:1px solid var(--line2);color:var(--muted);overflow:hidden}
 .st-th img,.st-cth img{display:block;width:100%;height:100%;object-fit:contain}
 .st-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-robot,.st-cell,.st-date{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -82,7 +82,7 @@
 .st-layer button.st-card:hover{border-color:var(--accent);background:var(--panel2)}
 .st-layer button.st-card.on{border-color:var(--accent);background:var(--accent-l);box-shadow:0 0 0 1px var(--accent)}
 .st-card b{font-size:13px;font-weight:600;overflow-wrap:anywhere}
-.st-cth{display:grid;place-items:center;width:100%;aspect-ratio:5/3;margin-bottom:3px;background:linear-gradient(#F7F9FB,#E6EAEF);color:var(--muted);overflow:hidden}
+.st-cth{display:grid;place-items:center;width:100%;aspect-ratio:5/3;margin-bottom:3px;background:linear-gradient(#FBF9F8,#EBE9E8);color:var(--muted);overflow:hidden}
 .st-layer .st-cth svg.ic{width:34px;height:34px}
 .st-cimp{border-style:dashed!important}
 .st-detail{margin:8px 0;padding:6px 10px;background:var(--panel2);border:1px solid var(--line2);font-size:13px}

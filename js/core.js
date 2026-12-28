@@ -6,6 +6,17 @@
   App.D = D;
   App.R2D = 180 / Math.PI;
   App.VERSION = '1.3.0';
+  // School task: every task has its own programs, projects, settings and window links, so nothing mixes on a shared computer.
+  // u = who works here (first part of the user id): two students at one computer never see each other's work.
+  // An id that is not valid must never open the normal library or the student's view, so it gives an error page (js/task.js).
+  const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search); // the server has no address
+  const id = k => (!q || !q.has(k) ? null : /^[a-z0-9-]{1,60}$/.test(q.get(k)) ? q.get(k) : '-');
+  App.preview = !!(q && q.has('preview'));   // ?preview=<task>: a teacher looks at a task before giving it to a class; nothing is saved or handed in
+  App.taskId = id('task') || id('preview') || (q && q.has('review') ? '-' : null);
+  App.reviewId = id('review'); // a teacher looks at a handed-in program
+  App.taskUser = App.taskId ? id('u') : null;
+  App.taskError = [App.taskId, App.reviewId, App.taskUser].includes('-');
+  App.scoped = name => (App.taskId ? `${name}-task-${App.taskId}${App.preview ? '-preview' : App.reviewId ? '-review-' + App.reviewId : ''}${App.taskUser ? '-u-' + App.taskUser : ''}` : name);
   App.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   // ---------- 3-vectors ----------

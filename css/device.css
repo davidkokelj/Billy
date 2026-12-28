@@ -5,5 +5,5 @@
 .dev p{padding:16px 20px;font-size:16px;line-height:1.5}
 .dev-btns{display:flex;gap:10px;padding:0 20px 20px}
 .dev-btns>*{flex:1;display:flex;align-items:center;justify-content:center;min-height:48px;padding:8px 14px;font-size:16px;text-align:center;white-space:normal}
-.dev-btns a{border:1px solid #9AA4B0;border-radius:3px;background:#fff;color:var(--text);text-decoration:none}
+.dev-btns a{border:1px solid #8A8886;border-radius:3px;background:#fff;color:var(--text);text-decoration:none}
 @media (max-width:479px){.dev-btns{flex-direction:column}.dev-btns>*{flex:none}}

@@ -3,8 +3,8 @@
 | Step | State |
 |---|---|
 | 0 Start | done |
-| 1 Task mode | doing |
-| 2 Server | todo |
+| 1 Task mode | done |
+| 2 Server | doing |
 | 3 Frame, sign-in, joining | todo |
 | 4 Student | todo |
 | 5 ArmCtrl with the server | todo |

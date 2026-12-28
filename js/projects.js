@@ -1,7 +1,7 @@
 // Simulation projects: storage (IndexedDB), strict validation and the .armctrl file format.
 'use strict';
 (function () {
-  const DB = 'armctrl-projects', STORE = 'projects';
+  const DB = App.scoped('armctrl-projects'), STORE = 'projects';
   const N = 6, FORMAT = 'armctrl-project', VERSION = 1;
   const ENVS = ['studio', 'workshop', 'dark'], SPEEDS = [25, 50, 100];
   const ID_RE = /^[A-Za-z0-9_.-]{1,100}$/, POS_RE = /^P\d{3}$/;

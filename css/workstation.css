@@ -11,7 +11,7 @@
 
 .ws-notes:empty{display:none}
 .ws-note{display:flex;align-items:center;gap:10px;padding:5px 12px;background:var(--warn-l);border-bottom:1px solid #E8D7A6;font-size:13px}
-.ws-note.info{background:var(--accent-l);border-color:#B8DCE2}
+.ws-note.info{background:var(--accent-l);border-color:#F2B5BA}
 .ws-note span{flex:1;min-width:0}
 
 .ws-main{flex:1;min-height:0;display:flex}
@@ -43,7 +43,7 @@
 .ws-grp>b{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:5px}
 .ws-row{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center;gap:8px;min-height:30px}
 .ws-row>label{font-size:13px}
-.ws-row select,.ws-text{width:100%;height:28px;border:1px solid #9AA4B0;border-radius:3px;padding:0 7px;font:inherit;color:var(--text);background:#fff;min-width:0}
+.ws-row select,.ws-text{width:100%;height:28px;border:1px solid #8A8886;border-radius:3px;padding:0 7px;font:inherit;color:var(--text);background:#fff;min-width:0}
 .ws-text:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-l)}
 .ws-xyz{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .ws-xyz label{display:block;font-size:12px;color:var(--muted)}
@@ -53,8 +53,8 @@
 .ws .in .u{padding:0 6px 0 0;font-size:12px;color:var(--muted);flex:none}
 .ws .in.bad{border-color:var(--alarm);box-shadow:0 0 0 2px var(--alarm-l)}
 .ws fieldset:disabled .in,.ws fieldset:disabled .ws-text,.ws fieldset:disabled select{background:var(--panel2);opacity:.7}
-.ws-x{border-bottom:2px solid #C62828}.ws-y{border-bottom:2px solid #2E7D32}.ws-z{border-bottom:2px solid #1565C0}
-.ws-row input[type=color]{width:52px;height:28px;padding:2px;border:1px solid #9AA4B0;border-radius:3px;background:#fff}
+.ws-x{border-bottom:2px solid #C62828}.ws-y{border-bottom:2px solid #272727}.ws-z{border-bottom:2px solid #1565C0}
+.ws-row input[type=color]{width:52px;height:28px;padding:2px;border:1px solid #8A8886;border-radius:3px;background:#fff}
 .ws-chk{display:flex;align-items:center;gap:7px;min-height:30px;font-size:13px}
 .ws-err{color:var(--alarm);font-size:13px;padding:0 10px}
 .ws-err:not(:empty){padding:6px 10px;background:var(--alarm-l)}
@@ -79,7 +79,7 @@
 .ws-help td{white-space:normal;padding:3px 6px 3px 0;vertical-align:top}
 .ws-foot{display:flex;align-items:center;gap:14px;height:28px;padding:0 12px;background:var(--accent-d);color:#fff;font-size:13px;white-space:nowrap;flex:none;overflow:hidden}
 #wsStat{font-family:var(--mono);font-size:12px}
-#wsHint{overflow:hidden;text-overflow:ellipsis;color:#CFE6EA}
+#wsHint{overflow:hidden;text-overflow:ellipsis;color:#D5CDCB}
 .ws [data-h]{cursor:grab}
 .ws .hit{stroke:transparent;stroke-width:16;fill:none;pointer-events:stroke}
 .ws [data-h]:hover .ln{stroke-width:5}

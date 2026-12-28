@@ -133,15 +133,15 @@
     return Object.assign({}, st.project, { robotName: st.rb.name, payload: s.payload, control: s.control, modifiedAt: new Date().toISOString(), program: App.Control.getProgram(), thumb: thumb(),
       axes: s.cfg.map(c => { const o = {}; P.KEYS.forEach(k => { o[k] = c[k]; }); return o; }) });
   }
-  async function store(rec) {
+  async function store(rec, quiet) {
     try { await App.Projects.put(rec); }
     catch (e) { App.toast('The simulation could not be saved: ' + (e.message || e), 'error', 8000); return false; }
     if (st.project && st.project.id !== rec.id) App.emit('project');
     Object.assign(st.project, rec); dirty = false;
-    App.emit('project'); App.toast(`"${rec.name}" saved.`, 'ok', 2000);
+    App.emit('project'); if (!quiet) App.toast(`"${rec.name}" saved.`, 'ok', 2000);
     return true;
   }
-  async function save() { return st.project ? store(record()) : false; }
+  async function save(quiet) { return st.project ? store(record(), quiet === true) : false; }
   async function saveAs() {
     if (!st.project) return false;
     let name = '';
@@ -211,7 +211,7 @@
     catch (e) { document.body.innerHTML = `<p style="padding:40px">The 3D view cannot start: ${esc(e.message)} ArmCtrl needs WebGL. Turn on hardware acceleration or use another browser.</p>`; throw e; }
     await refreshRobots();
     $('.app').hidden = true;
-    App.Shell.showStart();
+    if (App.Task) await App.Task.start(); else App.Shell.showStart();
     window.addEventListener('beforeunload', e => { if (dirty || App.Editor.unsaved()) { App.Editor.flush(); e.preventDefault(); e.returnValue = ''; } });
     App.Link.serve(App.ProgHost);
     requestAnimationFrame(frame); background();

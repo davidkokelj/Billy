@@ -17,7 +17,7 @@
 
   // ---------- windows ----------
   const WIN = {
-    left: { tabs: [['tree', 'Model tree', 'tree'], ['move', 'Move', 'teach'], ['run', 'Simulation run', 'run']], size: 330, min: 260, w: 340, h: 620 },
+    left: { tabs: App.taskId ? [['task', App.reviewId ? 'Review' : 'Task', 'table'], ['move', 'Move', 'teach'], ['tree', 'Model', 'tree'], ['run', 'Replay', 'run']] : [['tree', 'Model tree', 'tree'], ['move', 'Move', 'teach'], ['run', 'Simulation run', 'run']], size: 330, min: 260, w: 340, h: 620 },
     right: { tabs: [['control', 'Simulation control', 'play']], size: 380, min: 310, w: 400, h: 680 },
     code: { tabs: [['code', 'Programming', 'program']], size: 640, min: 440, w: 820, h: 620 },
     bottom: { tabs: [['trend', 'Trend', 'chart'], ['tuning', 'Tuning', 'stepresp'], ['alarms', 'Alarms', 'alarm']], size: 340, min: 160, w: 800, h: 360 },
@@ -131,7 +131,7 @@
   // Programming opens in its own window; an open one comes to the front as it is. Only when the editor is already in
   // this window, a program is opened here.
   let progWin = null;
-  const desktop = /Electron/.test(navigator.userAgent), progCh = window.BroadcastChannel ? new BroadcastChannel('armctrl-programming') : null;
+  const desktop = /Electron/.test(navigator.userAgent), progCh = window.BroadcastChannel ? new BroadcastChannel(App.scoped('armctrl-programming')) : null;
   function openProgramming(id) {
     if (lay.code.shown && id) { dockProgramming(id); return; }
     if (lay.code.shown) popOut(); else openSeparate(id);
@@ -140,7 +140,7 @@
     const tell = () => { if (id && progCh) progCh.postMessage({ t: 'open', id }); };
     if (!desktop && progWin && !progWin.closed) { progWin.focus(); tell(); return true; }
     const g = id ? null : open() && App.Control.getProgram(), first = id || (g && g.id);
-    const w = window.open('programming.html' + (first ? '?id=' + encodeURIComponent(first) : ''), 'armctrl-programming', `popup,width=${Math.min(1280, screen.availWidth)},height=${Math.min(860, screen.availHeight)}`);
+    const w = window.open('programming.html?' + new URLSearchParams(Object.assign({}, App.taskId && { [App.preview ? 'preview' : 'task']: App.taskId }, App.reviewId && { review: App.reviewId }, App.taskUser && { u: App.taskUser }, first && { id: first })), App.scoped('armctrl-programming'), `popup,width=${Math.min(1280, screen.availWidth)},height=${Math.min(860, screen.availHeight)}`);
     if (w) { progWin = w; w.focus(); return true; }
     if (desktop) { tell(); return true; } // the desktop program answers null when it brings the open window to the front
     App.toast('The browser blocked the new window, so the editor opens here. Allow pop-up windows for this page to use a separate window.', 'warn', 8000);
@@ -165,14 +165,14 @@
   const C = () => App.Control, S = () => App.Session;
   // the workstation is only edited in its own window
   async function editWorkstation() {
-    if (!(await requireEng()) || !open()) return;
+    if (!(await requireEng('cell')) || !open()) return;
     if (!App.Cells || !App.Cells.edit) { App.toast('The workstation window is not available.', 'error'); return; }
     App.Cells.edit({ mode: 'sim' });
   }
   const MENUS = {
     view: () => [{ label: 'Position readout', on: !$('#hud').hidden, act: () => { $('#hud').hidden = !$('#hud').hidden; ls.set('hud', !$('#hud').hidden); live(); } },
       { label: 'Reset window layout', act: resetLayout }],
-    help: () => [{ label: 'Keyboard and mouse', act: shortcutsHelp }, { label: 'Self-test', act: runSelfTest }, { label: 'Change engineer password', act: App.Auth.changePassword }, { sep: true }, { label: 'About ArmCtrl', act: about }],
+    help: () => [{ label: 'Keyboard and mouse', act: shortcutsHelp }, { label: 'Self-test', act: runSelfTest }, ...(App.taskId ? [] : [{ label: 'Change engineer password', act: App.Auth.changePassword }]), { sep: true }, { label: 'About ArmCtrl', act: about }],
   };
   let menu = null; // { id, btn, items }
   function closeMenu(focus) { if (!menu) return; const b = menu.btn; menu = null; $('#menu').hidden = true; b.classList.remove('on'); b.setAttribute('aria-expanded', 'false'); if (focus) b.focus(); }
@@ -279,7 +279,7 @@
   function keys(e) {
     const mod = $('#modal').classList.contains('open') || e.defaultPrevented, k = e.key, ctrl = e.ctrlKey || e.metaKey, l = k.toLowerCase();
     if (k === 'F5' || k === 'F9' || (ctrl && !e.altKey && ['s', 'o', 'n'].includes(l))) e.preventDefault(); else return;
-    if (mod) return;
+    if (mod || (App.taskId && ctrl && (l !== 's' || e.shiftKey))) return; // a task has no other simulations
     if (ctrl && l === 'n') App.Start.show('new');
     else if (ctrl && l === 'o') showStart();
     else if (!open() || !$('#start').hidden) return;

@@ -261,7 +261,7 @@
     g.font = '14px "Segoe UI",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const w = g.measureText(text).width + 20;
     g.fillStyle = '#fff'; g.fillRect((W - w) / 2, H / 2 - 13, w, 26);
-    g.fillStyle = '#566272'; g.fillText(text, W / 2, H / 2);
+    g.fillStyle = '#5F5D5B'; g.fillText(text, W / 2, H / 2);
   }
   // one plot; c: { x, y, w, h } of the plot area
   function cell(g, src, axes, c, j0, j1, showX) {
@@ -278,7 +278,7 @@
     const sx = c.w / (t1 - t0), Y = v => c.y + (hi - v) / (hi - lo) * c.h;
     // grid and scales
     g.font = FONT; g.lineWidth = 1; g.fillStyle = '#fff'; g.fillRect(c.x, c.y, c.w, c.h);
-    g.strokeStyle = '#E3E7EB'; g.fillStyle = '#566272';
+    g.strokeStyle = '#E8E6E5'; g.fillStyle = '#5F5D5B';
     const xt = ticks(t0, t1, c.w / 80), yt = ticks(lo, hi, Math.max(2, c.h / 32));
     g.beginPath();
     xt.out.forEach(v => { const x = Math.round(c.x + (v - t0) * sx) + 0.5; g.moveTo(x, c.y); g.lineTo(x, c.y + c.h); });
@@ -287,7 +287,7 @@
     g.textAlign = 'right'; g.textBaseline = 'middle';
     yt.out.forEach(v => g.fillText(v.toFixed(yt.d), c.x - 5, Y(v)));
     if (showX) { g.textAlign = 'center'; g.textBaseline = 'top'; xt.out.forEach(v => { const x = c.x + (v - t0) * sx; if (x < c.x + c.w - 8) g.fillText(v.toFixed(xt.d) + ' s', x, c.y + c.h + 5); }); }
-    g.strokeStyle = '#9AA4B0'; g.strokeRect(c.x + 0.5, c.y + 0.5, c.w, c.h);
+    g.strokeStyle = '#8A8886'; g.strokeRect(c.x + 0.5, c.y + 0.5, c.w, c.h);
     // curves
     g.save(); g.beginPath(); g.rect(c.x, c.y, c.w, c.h); g.clip(); g.lineJoin = 'round';
     for (const k of axes) {
@@ -298,19 +298,19 @@
     g.restore();
     // caption and latest values
     const last = j1 - 1, val = k => (last >= j0 ? fmt(value(src, last, k, sig.a, sig.b), sig.d) : '');
-    g.font = '600 12px "Segoe UI",sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#1D2733';
+    g.font = '600 12px "Segoe UI",sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#272727';
     const single = axes.length === 1, cap = single ? `J${axes[0] + 1}` : '';
     let x = c.x;
-    if (single) { g.fillStyle = COLORS[axes[0]]; g.fillRect(x, c.y - 14, 9, 9); g.fillStyle = '#1D2733'; g.fillText(cap, x + 14, c.y - 9); x += 34; }
+    if (single) { g.fillStyle = COLORS[axes[0]]; g.fillRect(x, c.y - 14, 9, 9); g.fillStyle = '#272727'; g.fillText(cap, x + 14, c.y - 9); x += 34; }
     const head = single ? `${val(axes[0])} ${val(axes[0]) && sig.unit}` : `${sig.label} [${sig.unit}]`;
     g.font = single ? FONT : '12px "Segoe UI",sans-serif'; g.fillText(head, x, c.y - 9);
-    if (pos && c.w > 330) { g.font = '12px "Segoe UI",sans-serif'; g.textAlign = 'right'; g.fillStyle = '#566272'; g.fillText('solid: position   dashed: setpoint', c.x + c.w, c.y - 9); }
+    if (pos && c.w > 330) { g.font = '12px "Segoe UI",sans-serif'; g.textAlign = 'right'; g.fillStyle = '#5F5D5B'; g.fillText('solid: position   dashed: setpoint', c.x + c.w, c.y - 9); }
     if (!single && last >= j0) {
       const wide = cv.clientWidth - c.x - c.w > 60, tags = axes.map(k => ({ k, y: Y(value(src, last, k, sig.a, sig.b)) })).sort((a, b) => a.y - b.y), gap = Math.min(15, c.h / tags.length);
       tags.forEach((t, i) => { t.y = Math.max(t.y, c.y + 6 + i * gap, i ? tags[i - 1].y + gap : 0); });
       for (let i = tags.length - 1, max = c.y + c.h - 4; i >= 0; i--, max -= gap) if (tags[i].y > max) tags[i].y = max;
       g.font = FONT; g.textAlign = 'left';
-      tags.forEach(t => { g.fillStyle = COLORS[t.k]; g.fillRect(c.x + c.w + 6, t.y - 4, 8, 8); g.fillStyle = '#1D2733'; g.fillText(`J${t.k + 1}${wide ? ' ' + val(t.k) : ''}`, c.x + c.w + 17, t.y); });
+      tags.forEach(t => { g.fillStyle = COLORS[t.k]; g.fillRect(c.x + c.w + 6, t.y - 4, 8, 8); g.fillStyle = '#272727'; g.fillText(`J${t.k + 1}${wide ? ' ' + val(t.k) : ''}`, c.x + c.w + 17, t.y); });
     }
   }
   // polyline with the smallest and largest value of every pixel column
@@ -348,7 +348,7 @@
     cells.forEach(q => {
       const x = q.x + (ts - range[0]) / w * q.w;
       if (x < q.x - 1 || x > q.x + q.w + 1) return;
-      g.strokeStyle = '#566272'; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(x) + 0.5, q.y); g.lineTo(Math.round(x) + 0.5, q.y + q.h); g.stroke();
+      g.strokeStyle = '#5F5D5B'; g.lineWidth = 1; g.beginPath(); g.moveTo(Math.round(x) + 0.5, q.y); g.lineTo(Math.round(x) + 0.5, q.y + q.h); g.stroke();
       q.axes.forEach(k => {
         const v = value(src, j, k, sig.a, sig.b);
         g.fillStyle = COLORS[k]; g.beginPath(); g.arc(x, q.y + (q.hi - v) / (q.hi - q.lo) * q.h, 3.5, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.stroke();
