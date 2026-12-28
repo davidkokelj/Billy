@@ -9,3 +9,6 @@ backups/
 supabase/.temp/
 supabase/.branches/
 .claude/settings.local.json
+
+# passwords of the test accounts, only on this computer
+test-accounts.txt
