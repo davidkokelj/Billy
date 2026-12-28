@@ -1,0 +1,96 @@
+{
+ "format": "armctrl-task",
+ "version": 1,
+ "position": 1,
+ "title": "Move every axis",
+ "text": "Move the six axes one after the other. Go back to the start position P000 after every axis.",
+ "record": {
+  "robotId": "ur-ur5e",
+  "lengths": null,
+  "payload": 0,
+  "control": "pid",
+  "speedPct": 50,
+  "cell": {
+   "name": "Empty floor",
+   "objects": [],
+   "frames": []
+  },
+  "tools": [],
+  "tool": 0
+ },
+ "start": {
+  "main": {
+   "name": "MY PROGRAM",
+   "src": "' Move every axis\n' P000 = start position\nMOVJ P000 VJ=30.00\n' Axis 1\n\nEND\n",
+   "pos": {
+    "P000": [
+     0,
+     -90,
+     90,
+     -90,
+     90,
+     0
+    ]
+   }
+  },
+  "subs": []
+ },
+ "checks": [
+  {
+   "id": "c1",
+   "type": "program_ends",
+   "points": 2,
+   "needs": "c3"
+  },
+  {
+   "id": "c2",
+   "type": "no_collision",
+   "points": 2,
+   "needs": "c3"
+  },
+  {
+   "id": "c3",
+   "type": "uses",
+   "op": "MOVJ",
+   "min": 6,
+   "points": 5
+  },
+  {
+   "id": "c4",
+   "type": "lines_max",
+   "lines": 40,
+   "points": 1,
+   "needs": "c3"
+  }
+ ],
+ "rules": {
+  "editWorkstation": false,
+  "assistant": false,
+  "late": true,
+  "attempts": 3
+ },
+ "hints": [
+  "Move one axis with the buttons on the left, then teach the position in the editor.",
+  "MOVJ moves the axes. VJ is the speed in percent."
+ ],
+ "labels": {
+  "c1": "The program runs to its end",
+  "c2": "No collision",
+  "c3": "At least 6 movements with MOVJ",
+  "c4": "At most 40 lines"
+ },
+ "sl": {
+  "title": "Premakni vsako os",
+  "text": "Premakni vseh šest osi, eno za drugo. Po vsaki osi se vrni v začetni položaj P000.",
+  "hints": [
+   "Os premakni z gumbi na levi, nato položaj shrani v urejevalniku.",
+   "MOVJ premika osi. VJ je hitrost v odstotkih."
+  ],
+  "labels": {
+   "c1": "Program pride do konca",
+   "c2": "Brez trka",
+   "c3": "Vsaj 6 gibov z MOVJ",
+   "c4": "Največ 40 vrstic"
+  }
+ }
+}

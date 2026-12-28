@@ -186,9 +186,9 @@
     const free = qs => {
       const lim = sim.col.limits(qs[0].map(x => x * D), App.Collide.PLAN), M = qs.length - 1;
       const per = sim.col.steps(); let S = 0; for (let i = 0; i < M; i++) S += Math.max(qs[i].reduce((a, x, k) => a + per[k] * Math.abs(qs[i + 1][k] - x), 0), ...qs[i].map((x, k) => Math.abs(qs[i + 1][k] - x) / 2));
-      const N = Math.max(2, Math.ceil(S), Math.min(M, 40));
+      const N = Math.max(2, Math.ceil(S), Math.min(M, 40)), way = sim.col.way(per);
       for (let i = 1; i <= N; i++) {
-        const x = i / N * M, j = Math.min(M - 1, Math.floor(x)), f = x - j, p = sim.col.hit(qs[j].map((a, k) => (a + f * (qs[j + 1][k] - a)) * D), lim);
+        const x = i / N * M, j = Math.min(M - 1, Math.floor(x)), f = x - j, p = sim.col.hit(qs[j].map((a, k) => (a + f * (qs[j + 1][k] - a)) * D), lim, 1, way);
         if (p) return `Collision: ${sim.lower(sim.col.text(p))} at ${Math.round(i / N * 100)} % of the path. Go around with another position`;
       }
       return null;

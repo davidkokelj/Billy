@@ -1,0 +1,274 @@
+{
+ "format": "armctrl-task",
+ "version": 1,
+ "position": 3,
+ "title": "Weld a straight seam",
+ "text": "Weld the seam between the two plates from P002 to P003. Switch the arc on only while you weld.",
+ "record": {
+  "robotId": "abb-irb120",
+  "lengths": null,
+  "payload": 0,
+  "control": "pid",
+  "speedPct": 50,
+  "cell": {
+   "name": "Welding",
+   "objects": [
+    {
+     "id": "table",
+     "type": "table",
+     "name": "Welding table",
+     "size": [
+      240,
+      320,
+      104
+     ],
+     "p": [
+      319,
+      0,
+      0
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#9AA3AB",
+     "part": false,
+     "mass": 0,
+     "speed": 0
+    },
+    {
+     "id": "work",
+     "type": "weldment",
+     "name": "Workpiece",
+     "size": [
+      160,
+      110,
+      60
+     ],
+     "p": [
+      319,
+      0,
+      142.9
+     ],
+     "r": [
+      45,
+      0,
+      90
+     ],
+     "color": "#9BA2A8",
+     "part": false,
+     "mass": 0,
+     "speed": 0
+    },
+    {
+     "id": "support",
+     "type": "box",
+     "name": "Support",
+     "size": [
+      16,
+      120,
+      58.9
+     ],
+     "p": [
+      291,
+      0,
+      104
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#5C6670",
+     "part": false,
+     "mass": 0,
+     "speed": 0
+    },
+    {
+     "id": "fence",
+     "type": "fence",
+     "name": "Fence",
+     "size": [
+      812,
+      40,
+      522
+     ],
+     "p": [
+      203,
+      522,
+      0
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#C9A227",
+     "part": false,
+     "mass": 0,
+     "speed": 0
+    }
+   ],
+   "frames": [
+    {
+     "n": 1,
+     "name": "Seam start",
+     "p": [
+      320.697,
+      -65,
+      147.991
+     ],
+     "r": [
+      0,
+      0,
+      90
+     ]
+    }
+   ]
+  },
+  "tools": [
+   {
+    "type": "torch",
+    "name": "torch",
+    "tcp": [
+     52.546,
+     0,
+     182.656,
+     0,
+     35,
+     0
+    ],
+    "set": true
+   }
+  ],
+  "tool": 0
+ },
+ "start": {
+  "main": {
+   "name": "MY PROGRAM",
+   "src": "' Weld a straight seam\n' P001 = above the start, P002 = start of the seam\n' P003 = end of the seam, P004 = above the end\nCALL HOME\nTOOL 1\nMOVJ P001 VJ=40.00\n\nCALL HOME\nEND\n",
+   "pos": {
+    "P001": [
+     5.141,
+     -3.939,
+     38.293,
+     -43.932,
+     48.6,
+     3.009
+    ],
+    "P002": [
+     5.141,
+     2.484,
+     44.046,
+     -53.254,
+     40.503,
+     16.031
+    ],
+    "P003": [
+     29.809,
+     10.439,
+     35.162,
+     -45.091,
+     54.083,
+     30.243
+    ],
+    "P004": [
+     29.809,
+     4.531,
+     29.782,
+     -40.334,
+     62.397,
+     21.242
+    ]
+   }
+  },
+  "subs": [
+   {
+    "name": "HOME",
+    "src": "' HOME: moves all axes to the home position\nMOVJ P001 VJ=30.00\nEND\n",
+    "pos": {
+     "P001": [
+      0,
+      0,
+      0,
+      0,
+      30,
+      0
+     ]
+    }
+   }
+  ]
+ },
+ "checks": [
+  {
+   "id": "c1",
+   "type": "program_ends",
+   "points": 2,
+   "needs": "c3"
+  },
+  {
+   "id": "c2",
+   "type": "no_collision",
+   "points": 2,
+   "needs": "c3"
+  },
+  {
+   "id": "c3",
+   "type": "uses",
+   "op": "ARCON",
+   "min": 1,
+   "points": 2,
+   "needs": "c5"
+  },
+  {
+   "id": "c4",
+   "type": "uses",
+   "op": "ARCOF",
+   "min": 1,
+   "points": 1,
+   "needs": "c3"
+  },
+  {
+   "id": "c5",
+   "type": "uses",
+   "op": "MOVL",
+   "min": 2,
+   "points": 3
+  }
+ ],
+ "rules": {
+  "editWorkstation": false,
+  "assistant": false,
+  "late": true,
+  "attempts": 3
+ },
+ "hints": [
+  "Go down to the seam with MOVL. ARCON switches the arc on, ARCOF switches it off.",
+  "Weld slowly: V=10.0 to V=20.0."
+ ],
+ "teacherHint": "The seam itself is not measured. Look at it in the review.",
+ "labels": {
+  "c1": "The program runs to its end",
+  "c2": "No collision",
+  "c3": "The arc is switched on",
+  "c4": "The arc is switched off",
+  "c5": "Straight movements with MOVL"
+ },
+ "sl": {
+  "title": "Zvari raven zvar",
+  "text": "Zvari zvar med ploščama od P002 do P003. Oblok naj gori samo med varjenjem.",
+  "hints": [
+   "Do zvara pojdi z MOVL. ARCON vklopi oblok, ARCOF ga izklopi.",
+   "Vari počasi: od V=10.0 do V=20.0."
+  ],
+  "teacherHint": "Sam zvar se ne meri. Poglej ga pri pregledu.",
+  "labels": {
+   "c1": "Program pride do konca",
+   "c2": "Brez trka",
+   "c3": "Oblok je vklopljen",
+   "c4": "Oblok je izklopljen",
+   "c5": "Ravni gibi z MOVL"
+  }
+ }
+}

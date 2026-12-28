@@ -1,0 +1,58 @@
+{
+ "format": "armctrl-work",
+ "version": 1,
+ "main": {
+  "name": "MY PROGRAM",
+  "src": "' Weld a straight seam\n' P001 = above the start, P002 = start of the seam\n' P003 = end of the seam, P004 = above the end\nCALL HOME\nTOOL 1\nMOVJ P001 VJ=40.00\nMOVL P002 V=80.0\nARCON\nMOVL P003 V=15.0\nARCOF\nMOVL P004 V=100.0\nCALL HOME\nEND\n",
+  "pos": {
+   "P001": [
+    5.141,
+    -3.939,
+    38.293,
+    -43.932,
+    48.6,
+    3.009
+   ],
+   "P002": [
+    5.141,
+    2.484,
+    44.046,
+    -53.254,
+    40.503,
+    16.031
+   ],
+   "P003": [
+    29.809,
+    10.439,
+    35.162,
+    -45.091,
+    54.083,
+    30.243
+   ],
+   "P004": [
+    29.809,
+    4.531,
+    29.782,
+    -40.334,
+    62.397,
+    21.242
+   ]
+  }
+ },
+ "subs": [
+  {
+   "name": "HOME",
+   "src": "' HOME: moves all axes to the home position\nMOVJ P001 VJ=30.00\nEND\n",
+   "pos": {
+    "P001": [
+     0,
+     0,
+     0,
+     0,
+     30,
+     0
+    ]
+   }
+  }
+ ]
+}

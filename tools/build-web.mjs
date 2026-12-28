@@ -2,7 +2,7 @@
 import { cpSync, readdirSync, rmSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url)), out = root + 'dist-web/';
-const FILES = ['index.html', 'app.html', 'programming.html', 'workstation.html', 'school.html', 'css', 'js', 'site', 'tasks', 'testdata', 'vendor', 'fonts', 'img'];
+const FILES = ['index.html', 'app.html', 'programming.html', 'workstation.html', 'school.html', 'privacy.html', 'css', 'js', 'site', 'tasks', 'testdata', 'vendor', 'fonts', 'img'];
 rmSync(out, { recursive: true, force: true }); mkdirSync(out);
 for (const f of FILES) if (existsSync(root + f)) cpSync(root + f, out + f, { recursive: true });
 const cfg = existsSync(root + 'js/school/config.js') ? readFileSync(root + 'js/school/config.js', 'utf8') : '', url = (/https:\/\/[a-z0-9.-]+/.exec(cfg) || [''])[0];

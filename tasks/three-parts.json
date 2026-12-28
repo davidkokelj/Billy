@@ -287,11 +287,25 @@
   "P001 to P003 are above the parts, P011 to P013 above the bin.",
   "The programs HOME, PICK PART and PLACE PART are ready. Use CALL."
  ],
- "due": "2027-01-15T23:59:00+01:00",
  "labels": {
   "c1": "The program runs to its end",
   "c2": "No collision",
   "c3": "All 3 parts are in the bin",
   "c4": "Finished in 40 s or less"
+ },
+ "position": 4,
+ "sl": {
+  "title": "Trije kosi v zaboj",
+  "text": "Vzemi tri oranžne kose z mize in jih daj v modri zaboj.",
+  "hints": [
+   "P001 do P003 so nad kosi, P011 do P013 nad zabojem.",
+   "Programi HOME, PICK PART in PLACE PART so pripravljeni. Uporabi CALL."
+  ],
+  "labels": {
+   "c1": "Program pride do konca",
+   "c2": "Brez trka",
+   "c3": "Vsi 3 kosi so v zaboju",
+   "c4": "Končano v 40 s ali prej"
+  }
  }
 }

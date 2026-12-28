@@ -44,6 +44,21 @@
   // The workstation window (workstation.html) does not know tasks yet, so 'cell' stays locked even with rules.editWorkstation.
   const can = what => what === 'program' || (what === 'assistant' && !review && !!(T.task && T.task.rules.assistant));
 
+  // A test of the classroom: no Check, the time runs on the server, and at the end the program is handed in once without a question.
+  const test = () => own && !!T.task && T.task.kind === 'test';
+  function clock() {
+    const e = document.createElement('span'); e.id = 'tkTime'; e.setAttribute('role', 'timer'); $('#tkSaved').before(e); let sent = !!T.handed, tries = 0;
+    const lock = text => { e.textContent = text; $('#tkHand').disabled = true; };
+    const tick = async () => {
+      const left = Math.ceil((Date.parse(T.task.endsAt) - Date.now()) / 1000);
+      if (T.handed) { lock('Handed in'); clearInterval(n); return; }
+      if (left > 0) { e.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; return; }
+      lock('Time is over'); if (sent) return; sent = true;
+      try { await store.handIn(await work()); T.handed = { at: new Date().toISOString() }; clearInterval(n); lock('Handed in'); bar(); App.toast('Time is over. Your program was handed in.', 'ok', 8000); }
+      catch (x) { if (++tries < 5) setTimeout(() => { sent = false; }, 3000); else { clearInterval(n); App.toast('Not handed in: ' + x.message, 'error', 15000); } }
+    };
+    const n = setInterval(tick, 500); tick();
+  }
   // The main program of the task, whatever is loaded in the simulator at the moment. It comes from the library, where the editor saves.
   async function mainProgram() {
     const r = T.main && await App.Programs.get(T.main); if (r) return r;
@@ -59,7 +74,7 @@
     return { format: 'armctrl-work', version: 1, main: pick(r), subs: subs.map(pick) };
   }
   async function check() {
-    if (T.busy) return;
+    if (T.busy || test()) return;
     T.busy = true; T.res = null; paint();
     try { T.res = await App.Check.evaluate(App, T.task, await work()); } catch (e) { App.toast(e.message, 'error', 6000); }
     T.busy = false; paint(); const b = $('#tkCheck'); if (b && (!document.activeElement || document.activeElement === document.body)) b.focus();
@@ -79,12 +94,12 @@
       <div class="tk-p"><label for="tkP">Points</label><input id="tkP" type="number" min="0" max="${r ? r.max : 0}" value="${r ? r.points : ''}"><span>of ${r ? r.max : ''}</span></div>
       ${store.grades === false ? '' : `<div class="tk-p"><label for="tkG">Grade</label><select id="tkG"><option value="">None</option>${[5, 4, 3, 2, 1].map(g => `<option>${g}</option>`).join('')}</select></div>`}
       <label for="tkM">Message</label><textarea id="tkM" rows="4" maxlength="2000"></textarea>
-      <button class="pri" id="tkRet"${r ? '' : ' disabled'}>Return</button><button id="tkAgain"${r ? '' : ' disabled'}>Ask for changes</button></div>`;
+      <button class="pri" id="tkRet"${r ? '' : ' disabled'}>Return</button>${store.kind === 'test' ? '' : `<button id="tkAgain"${r ? '' : ' disabled'}>Ask for changes</button>`}</div>`;
     const send = again => async () => {
       const v = $('#tkP').value.trim(), p = Number(v); if (!v || !Number.isFinite(p) || p < 0 || p > T.res.max) { App.toast(`Enter points from 0 to ${T.res.max}.`, 'error'); return; }
       try { await store.returnPoints(review, { points: p, grade: again || !$('#tkG') ? null : Number($('#tkG').value) || null, message: $('#tkM').value.trim(), again }); App.toast(again ? 'Sent back for changes.' : `Returned with ${p} points.`, 'ok', 4000); } catch (e) { App.toast(e.message, 'error', 6000); }
     };
-    $('#tkRet').addEventListener('click', send(false)); $('#tkAgain').addEventListener('click', send(true));
+    $('#tkRet').addEventListener('click', send(false)); if ($('#tkAgain')) $('#tkAgain').addEventListener('click', send(true));
   }
 
   // ---------- tab "Task" ----------
@@ -101,9 +116,9 @@
     if (review) { paintReview(); return; }
     el.innerHTML = `<div class="scroll tk"><h3>${esc(t.title)}</h3><p>${esc(t.text)}</p>${(t.hints || []).map(h => `<p class="tk-h">${esc(h)}</p>`).join('')}
       ${list()}
-      <button id="tkCheck"${T.busy ? ' disabled' : ''}>${T.busy ? 'Checking…' : 'Check'}</button>
+      ${test() ? '' : `<button id="tkCheck"${T.busy ? ' disabled' : ''}>${T.busy ? 'Checking…' : 'Check'}</button>`}
       ${r ? `<p class="tk-r" role="status">${esc(result())}</p>` : ''}</div>`;
-    $('#tkCheck').addEventListener('click', check);
+    if ($('#tkCheck')) $('#tkCheck').addEventListener('click', check);
   }
 
   // ---------- top bar ----------
@@ -116,7 +131,7 @@
     const w = document.createElement('div'); w.className = 'tk-bar';
     if (!own) { w.innerHTML = `<span class="tk-user">${esc(store.teacher || 'Ana Kovač')}</span>`; $('#bEstop').before(w); return; }
     w.innerHTML = `<span id="tkSaved" role="status"></span><button id="tkHand">${icon('export')}<span></span></button><span class="tk-user">${esc(store.user.name)}</span>`;
-    $('#bEstop').before(w); $('#tkHand').addEventListener('click', handIn); bar();
+    $('#bEstop').before(w); $('#tkHand').addEventListener('click', handIn); bar(); if (test()) clock();
   }
   // autosave: 2 s after the last change
   let timer = 0;

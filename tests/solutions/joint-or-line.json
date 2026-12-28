@@ -1,0 +1,27 @@
+{
+ "format": "armctrl-work",
+ "version": 1,
+ "main": {
+  "name": "MY PROGRAM",
+  "src": "' Joint or straight line\nMOVJ P001 VJ=30.00\nMOVJ P002 VJ=30.00\nMOVJ P001 VJ=30.00\nMOVL P002 V=150.0\nEND\n",
+  "pos": {
+   "P001": [
+    -46.15,
+    -88.422,
+    110.55,
+    -112.129,
+    90,
+    43.85
+   ],
+   "P002": [
+    14.781,
+    -88.422,
+    110.55,
+    -112.129,
+    90,
+    104.781
+   ]
+  }
+ },
+ "subs": []
+}

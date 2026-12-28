@@ -1,0 +1,104 @@
+{
+ "format": "armctrl-task",
+ "version": 1,
+ "position": 2,
+ "title": "Joint or straight line",
+ "text": "Go from P001 to P002 twice: first with MOVJ, then with MOVL. Watch the path of the tool.",
+ "record": {
+  "robotId": "ur-ur5e",
+  "lengths": null,
+  "payload": 0,
+  "control": "pid",
+  "speedPct": 50,
+  "cell": {
+   "name": "Empty floor",
+   "objects": [],
+   "frames": []
+  },
+  "tools": [],
+  "tool": 0
+ },
+ "start": {
+  "main": {
+   "name": "MY PROGRAM",
+   "src": "' Joint or straight line\nMOVJ P001 VJ=30.00\n' first with MOVJ\nMOVJ P002 VJ=30.00\n' go back, then with MOVL\n\nEND\n",
+   "pos": {
+    "P001": [
+     -46.15,
+     -88.422,
+     110.55,
+     -112.129,
+     90,
+     43.85
+    ],
+    "P002": [
+     14.781,
+     -88.422,
+     110.55,
+     -112.129,
+     90,
+     104.781
+    ]
+   }
+  },
+  "subs": []
+ },
+ "checks": [
+  {
+   "id": "c1",
+   "type": "program_ends",
+   "points": 2,
+   "needs": "c4"
+  },
+  {
+   "id": "c2",
+   "type": "no_collision",
+   "points": 2,
+   "needs": "c4"
+  },
+  {
+   "id": "c3",
+   "type": "uses",
+   "op": "MOVJ",
+   "min": 3,
+   "points": 2
+  },
+  {
+   "id": "c4",
+   "type": "uses",
+   "op": "MOVL",
+   "min": 1,
+   "points": 4
+  }
+ ],
+ "rules": {
+  "editWorkstation": false,
+  "assistant": false,
+  "late": true,
+  "attempts": 3
+ },
+ "hints": [
+  "MOVJ moves all axes at the same time. The tool goes along a curve.",
+  "MOVL moves the tool in a straight line. V is the speed in mm/s, for example MOVL P002 V=150.0."
+ ],
+ "labels": {
+  "c1": "The program runs to its end",
+  "c2": "No collision",
+  "c3": "At least 3 movements with MOVJ",
+  "c4": "A straight movement with MOVL"
+ },
+ "sl": {
+  "title": "Sklepno ali naravnost",
+  "text": "Pojdi od P001 do P002 dvakrat: najprej z MOVJ, nato z MOVL. Opazuj pot orodja.",
+  "hints": [
+   "MOVJ premika vse osi hkrati. Orodje gre po krivulji.",
+   "MOVL premika orodje po ravni črti. V je hitrost v mm/s, na primer MOVL P002 V=150.0."
+  ],
+  "labels": {
+   "c1": "Program pride do konca",
+   "c2": "Brez trka",
+   "c3": "Vsaj 3 gibi z MOVJ",
+   "c4": "Raven gib z MOVL"
+  }
+ }
+}

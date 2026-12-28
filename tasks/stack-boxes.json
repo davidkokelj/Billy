@@ -1,0 +1,359 @@
+{
+ "format": "armctrl-task",
+ "version": 1,
+ "position": 5,
+ "title": "Stack four boxes",
+ "text": "Put the four boxes from the conveyor on the pallet, two rows of two. The start program places only the first box.",
+ "record": {
+  "robotId": "kuka-kr6-r900",
+  "lengths": null,
+  "payload": 0,
+  "control": "pid",
+  "speedPct": 50,
+  "cell": {
+   "name": "Palletizing",
+   "objects": [
+    {
+     "id": "conveyor",
+     "type": "conveyor",
+     "name": "Conveyor",
+     "size": [
+      560,
+      140,
+      162
+     ],
+     "p": [
+      496,
+      320,
+      0
+     ],
+     "r": [
+      0,
+      0,
+      -90
+     ],
+     "color": "#7D8790",
+     "part": false,
+     "mass": 0,
+     "speed": 100
+    },
+    {
+     "id": "box1",
+     "type": "box",
+     "name": "Box 1",
+     "size": [
+      50,
+      50,
+      50
+     ],
+     "p": [
+      496,
+      190,
+      162
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#D9822B",
+     "part": true,
+     "mass": 0.4,
+     "speed": 0
+    },
+    {
+     "id": "box2",
+     "type": "box",
+     "name": "Box 2",
+     "size": [
+      50,
+      50,
+      50
+     ],
+     "p": [
+      496,
+      295,
+      162
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#D9822B",
+     "part": true,
+     "mass": 0.4,
+     "speed": 0
+    },
+    {
+     "id": "box3",
+     "type": "box",
+     "name": "Box 3",
+     "size": [
+      50,
+      50,
+      50
+     ],
+     "p": [
+      496,
+      400,
+      162
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#D9822B",
+     "part": true,
+     "mass": 0.4,
+     "speed": 0
+    },
+    {
+     "id": "box4",
+     "type": "box",
+     "name": "Box 4",
+     "size": [
+      50,
+      50,
+      50
+     ],
+     "p": [
+      496,
+      505,
+      162
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#D9822B",
+     "part": true,
+     "mass": 0.4,
+     "speed": 0
+    },
+    {
+     "id": "pallet",
+     "type": "pallet",
+     "name": "Pallet",
+     "size": [
+      240,
+      240,
+      60
+     ],
+     "p": [
+      273,
+      -372,
+      0
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#B08A5B",
+     "part": false,
+     "mass": 0,
+     "speed": 0
+    }
+   ],
+   "frames": [
+    {
+     "n": 1,
+     "name": "Pallet corner",
+     "p": [
+      153,
+      -492,
+      60
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  "tools": [
+   {
+    "type": "gripper",
+    "name": "gripper",
+    "tcp": [
+     0,
+     0,
+     102,
+     0,
+     0,
+     0
+    ],
+    "set": true
+   }
+  ],
+  "tool": 0
+ },
+ "start": {
+  "main": {
+   "name": "MY PROGRAM",
+   "src": "' Stack four boxes\n' B001 = place in the row (0, 1), B002 = row (0, 1)\nCALL HOME\nTOOL 1\nHAND OPEN\nSET B001 0\nSET B002 0\nCALL PICK BOX\nCALL PLACE BOX\n\nCALL HOME\nEND\n",
+   "pos": {}
+  },
+  "subs": [
+   {
+    "name": "HOME",
+    "src": "' HOME: moves all axes to the home position\nMOVJ P001 VJ=30.00\nEND\n",
+    "pos": {
+     "P001": [
+      0,
+      -90,
+      90,
+      0,
+      30,
+      0
+     ]
+    }
+   },
+   {
+    "name": "PICK BOX",
+    "src": "' PICK BOX: takes the first box from the end of the conveyor\n' P001 = above the first box\nSHIFT OFF\nFRAME BASE\nMOVJ P001 VJ=50.00\n' the next box may still be on its way\nTIMER T=1.00\nIMOV Z=-100.0 V=150.0\nHAND CLOSE\nIMOV Z=100.0 V=250.0\nEND\n",
+    "pos": {
+     "P001": [
+      -8.599,
+      -61.63,
+      118.227,
+      0,
+      33.403,
+      81.401
+     ]
+    }
+   },
+   {
+    "name": "PLACE BOX",
+    "src": "' PLACE BOX: puts the box on its place on the pallet\n' P001 = above the first place, P002 = first place\n' The other places are 75 mm further in X and Y of the user frame UF1\nFRAME UF1\nSHIFT OFF\nJUMP *ROW IF B001=0\nSHIFT X=75.0\n*ROW\nJUMP *GO IF B002=0\nSHIFT Y=75.0\n*GO\nMOVJ P001 VJ=50.00\nMOVL P002 V=120.0\nHAND OPEN\nMOVL P001 V=250.0\nSHIFT OFF\nEND\n",
+    "pos": {
+     "P001": [
+      60.097,
+      -51.512,
+      123.343,
+      0,
+      18.169,
+      60.097
+     ],
+     "P002": [
+      60.097,
+      -37.981,
+      120.588,
+      0,
+      7.393,
+      60.097
+     ]
+    }
+   }
+  ]
+ },
+ "checks": [
+  {
+   "id": "c1",
+   "type": "program_ends",
+   "points": 1,
+   "needs": "b4"
+  },
+  {
+   "id": "c2",
+   "type": "no_collision",
+   "points": 1,
+   "needs": "b4"
+  },
+  {
+   "id": "b1",
+   "type": "part_at",
+   "part": "box1",
+   "p": [
+    235,
+    -410,
+    60
+   ],
+   "tol": 10,
+   "points": 2
+  },
+  {
+   "id": "b2",
+   "type": "part_at",
+   "part": "box2",
+   "p": [
+    310,
+    -410,
+    60
+   ],
+   "tol": 10,
+   "points": 2
+  },
+  {
+   "id": "b3",
+   "type": "part_at",
+   "part": "box3",
+   "p": [
+    235,
+    -335,
+    60
+   ],
+   "tol": 10,
+   "points": 2
+  },
+  {
+   "id": "b4",
+   "type": "part_at",
+   "part": "box4",
+   "p": [
+    310,
+    -335,
+    60
+   ],
+   "tol": 10,
+   "points": 2
+  },
+  {
+   "id": "c3",
+   "type": "time_max",
+   "seconds": 60,
+   "points": 2,
+   "needs": "b4"
+  }
+ ],
+ "rules": {
+  "editWorkstation": false,
+  "assistant": false,
+  "late": true,
+  "attempts": 3
+ },
+ "hints": [
+  "PLACE BOX uses B001 and B002: fill the first row (B001 = 0, then 1), then the second row (B002 = 1).",
+  "Use a label and JUMP to repeat: *NEXT … JUMP *NEXT IF B001<2."
+ ],
+ "labels": {
+  "c1": "The program runs to its end",
+  "c2": "No collision",
+  "b1": "Box 1 is in its place",
+  "b2": "Box 2 is in its place",
+  "b3": "Box 3 is in its place",
+  "b4": "Box 4 is in its place",
+  "c3": "Finished in 60 s or less"
+ },
+ "sl": {
+  "title": "Zloži štiri škatle",
+  "text": "Daj štiri škatle s traku na paleto, v dve vrsti po dve. Začetni program postavi samo prvo škatlo.",
+  "hints": [
+   "PLACE BOX uporablja B001 in B002: najprej napolni prvo vrsto (B001 = 0, nato 1), potem drugo (B002 = 1).",
+   "Za ponavljanje uporabi oznako in JUMP: *NEXT … JUMP *NEXT IF B001<2."
+  ],
+  "labels": {
+   "c1": "Program pride do konca",
+   "c2": "Brez trka",
+   "b1": "Škatla 1 je na mestu",
+   "b2": "Škatla 2 je na mestu",
+   "b3": "Škatla 3 je na mestu",
+   "b4": "Škatla 4 je na mestu",
+   "c3": "Končano v 60 s ali prej"
+  }
+ }
+}

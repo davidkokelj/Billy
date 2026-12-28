@@ -1,0 +1,311 @@
+{
+ "format": "armctrl-task",
+ "version": 1,
+ "position": 6,
+ "title": "Find the mistakes",
+ "text": "This program should put the three parts into the bin. It has three mistakes. Find them and correct them.",
+ "record": {
+  "robotId": "fanuc-lrmate-200id-4s",
+  "lengths": null,
+  "payload": 0,
+  "control": "pid",
+  "speedPct": 50,
+  "cell": {
+   "name": "Pick and place",
+   "objects": [
+    {
+     "id": "table",
+     "type": "table",
+     "name": "Table",
+     "size": [
+      159,
+      257,
+      99
+     ],
+     "p": [
+      303,
+      0,
+      0
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#9AA3AB",
+     "part": false,
+     "mass": 0,
+     "speed": 0
+    },
+    {
+     "id": "part1",
+     "type": "box",
+     "name": "Part 1",
+     "size": [
+      40,
+      40,
+      40
+     ],
+     "p": [
+      303,
+      -90,
+      99
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#D9822B",
+     "part": true,
+     "mass": 0.3,
+     "speed": 0
+    },
+    {
+     "id": "part2",
+     "type": "box",
+     "name": "Part 2",
+     "size": [
+      40,
+      40,
+      40
+     ],
+     "p": [
+      303,
+      0,
+      99
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#D9822B",
+     "part": true,
+     "mass": 0.3,
+     "speed": 0
+    },
+    {
+     "id": "part3",
+     "type": "box",
+     "name": "Part 3",
+     "size": [
+      40,
+      40,
+      40
+     ],
+     "p": [
+      303,
+      90,
+      99
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#D9822B",
+     "part": true,
+     "mass": 0.3,
+     "speed": 0
+    },
+    {
+     "id": "bin",
+     "type": "bin",
+     "name": "Bin",
+     "size": [
+      180,
+      240,
+      80
+     ],
+     "p": [
+      76,
+      287,
+      0
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ],
+     "color": "#3F6E9A",
+     "part": false,
+     "mass": 0,
+     "speed": 0
+    }
+   ],
+   "frames": [
+    {
+     "n": 1,
+     "name": "Table corner",
+     "p": [
+      223.5,
+      -128.5,
+      99
+     ],
+     "r": [
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  "tools": [
+   {
+    "type": "gripper",
+    "name": "Gripper",
+    "tcp": [
+     0,
+     0,
+     102,
+     0,
+     0,
+     0
+    ],
+    "set": true
+   }
+  ],
+  "tool": 0
+ },
+ "start": {
+  "main": {
+   "name": "PICK AND PLACE",
+   "src": "' Pick and place: puts the parts from the table into the bin\n' Robot: FANUC LR Mate 200iD/4S\n' Called programs: HOME, PICK PART, PLACE PART\nCALL HOME\n' gripper\nTOOL 1\nHAND OPEN\n' --- Part 1: above the part, take it, above the bin, drop it\nMOVJ P001 VJ=50.00\nCALL PICK PART\nMOVJ P011 VJ=50.00\nCALL PLACE PART\n' --- Part 2: above the part, take it, above the bin, drop it\nMOVJ P002 VJ=50.00\nCALL PICK PART\nMOVJ P002 VJ=50.00\nCALL PLACE PART\n' --- Part 3: above the part, take it, above the bin, drop it\nMOVJ P003 VJ=50.00\nCALL PICK PART\nMOVJ P013 VJ=50.00\nCALL HOME\nMSG All parts are in the bin\nEND\n",
+   "pos": {
+    "P001": [
+     -16.543,
+     17.534,
+     -36.179,
+     0,
+     -36.288,
+     -16.543
+    ],
+    "P011": [
+     71.489,
+     16.674,
+     -54.013,
+     0,
+     -19.312,
+     -18.511
+    ],
+    "P002": [
+     0,
+     15.314,
+     -39.276,
+     0,
+     -35.412,
+     0
+    ],
+    "P012": [
+     75.168,
+     24.337,
+     -40.875,
+     0.001,
+     -24.788,
+     -14.833
+    ],
+    "P003": [
+     16.543,
+     17.534,
+     -36.179,
+     0,
+     -36.287,
+     16.543
+    ],
+    "P013": [
+     77.646,
+     32.171,
+     -26.761,
+     0.001,
+     -31.068,
+     -12.355
+    ]
+   }
+  },
+  "subs": [
+   {
+    "name": "HOME",
+    "src": "' HOME: moves all axes to the home position\nMOVJ P001 VJ=30.00\nEND\n",
+    "pos": {
+     "P001": [
+      0,
+      0,
+      0,
+      0,
+      -90,
+      0
+     ]
+    }
+   },
+   {
+    "name": "PICK PART",
+    "src": "' PICK PART: takes the part below the gripper\n' Start: the tool centre point is 80 mm above the middle of the part\nFRAME BASE\nIMOV Z=-80.0 V=150.0\nHAND OPEN\nIMOV Z=80.0 V=250.0\nEND\n",
+    "pos": {}
+   },
+   {
+    "name": "PLACE PART",
+    "src": "' PLACE PART: lets the part fall into the bin\nFRAME BASE\nIMOV Z=-40.0 V=200.0\nHAND OPEN\nIMOV Z=40.0 V=300.0\nEND\n",
+    "pos": {}
+   }
+  ]
+ },
+ "checks": [
+  {
+   "id": "c1",
+   "type": "program_ends",
+   "points": 2,
+   "needs": "c3"
+  },
+  {
+   "id": "c2",
+   "type": "no_collision",
+   "points": 2,
+   "needs": "c3"
+  },
+  {
+   "id": "c3",
+   "type": "parts_in",
+   "object": "bin",
+   "count": 3,
+   "points": 5
+  },
+  {
+   "id": "c4",
+   "type": "time_max",
+   "seconds": 40,
+   "points": 1,
+   "needs": "c3"
+  }
+ ],
+ "rules": {
+  "editWorkstation": false,
+  "assistant": false,
+  "late": true,
+  "attempts": 3
+ },
+ "hints": [
+  "Run the program slowly and watch the gripper.",
+  "Look into the called programs too. One mistake is there."
+ ],
+ "labels": {
+  "c1": "The program runs to its end",
+  "c2": "No collision",
+  "c3": "All 3 parts are in the bin",
+  "c4": "Finished in 40 s or less"
+ },
+ "sl": {
+  "title": "Poišči napake",
+  "text": "Ta program naj bi dal tri kose v zaboj. V njem so tri napake. Poišči jih in popravi.",
+  "hints": [
+   "Program poženi počasi in opazuj prijemalo.",
+   "Poglej tudi v klicane programe. Ena napaka je tam."
+  ],
+  "labels": {
+   "c1": "Program pride do konca",
+   "c2": "Brez trka",
+   "c3": "Vsi 3 kosi so v zaboju",
+   "c4": "Končano v 40 s ali prej"
+  }
+ }
+}

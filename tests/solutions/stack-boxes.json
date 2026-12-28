@@ -1,0 +1,61 @@
+{
+ "format": "armctrl-work",
+ "version": 1,
+ "main": {
+  "name": "MY PROGRAM",
+  "src": "' Palletizing: stacks the boxes of the conveyor on the pallet, two rows of two\n' Robot: KUKA KR 6 R900\n' Called programs: HOME, PICK BOX, PLACE BOX\n' B001 = place in the row (0, 1), B002 = row (0, 1)\nCALL HOME\n' gripper\nTOOL 1\nHAND OPEN\nSET B001 0\nSET B002 0\n*NEXT\nCALL PICK BOX\nCALL PLACE BOX\n' next place in the row\nINC B001\nJUMP *NEXT IF B001<2\n' next row\nSET B001 0\nINC B002\nJUMP *NEXT IF B002<2\nCALL HOME\nMSG The pallet is ready\nEND\n",
+  "pos": {}
+ },
+ "subs": [
+  {
+   "name": "HOME",
+   "src": "' HOME: moves all axes to the home position\nMOVJ P001 VJ=30.00\nEND\n",
+   "pos": {
+    "P001": [
+     0,
+     -90,
+     90,
+     0,
+     30,
+     0
+    ]
+   }
+  },
+  {
+   "name": "PICK BOX",
+   "src": "' PICK BOX: takes the first box from the end of the conveyor\n' P001 = above the first box\nSHIFT OFF\nFRAME BASE\nMOVJ P001 VJ=50.00\n' the next box may still be on its way\nTIMER T=1.00\nIMOV Z=-100.0 V=150.0\nHAND CLOSE\nIMOV Z=100.0 V=250.0\nEND\n",
+   "pos": {
+    "P001": [
+     -8.599,
+     -61.63,
+     118.227,
+     0,
+     33.403,
+     81.401
+    ]
+   }
+  },
+  {
+   "name": "PLACE BOX",
+   "src": "' PLACE BOX: puts the box on its place on the pallet\n' P001 = above the first place, P002 = first place\n' The other places are 75 mm further in X and Y of the user frame UF1\nFRAME UF1\nSHIFT OFF\nJUMP *ROW IF B001=0\nSHIFT X=75.0\n*ROW\nJUMP *GO IF B002=0\nSHIFT Y=75.0\n*GO\nMOVJ P001 VJ=50.00\nMOVL P002 V=120.0\nHAND OPEN\nMOVL P001 V=250.0\nSHIFT OFF\nEND\n",
+   "pos": {
+    "P001": [
+     60.097,
+     -51.512,
+     123.343,
+     0,
+     18.169,
+     60.097
+    ],
+    "P002": [
+     60.097,
+     -37.981,
+     120.588,
+     0,
+     7.393,
+     60.097
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+// Start and router of the classroom. Checks the role before anything is drawn; the database checks again.
+'use strict';
+(function () {
+  const S = App.School, V = App.Views, UI = App.UI, { h, note } = UI, root = document.getElementById('app'), CODE = 'robodisce.join', t = (...a) => App.t(...a);
+  const ss = { get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* off */ } } };
+  const show = el => { root.replaceChildren(el); window.scrollTo(0, 0); };
+  let ready = false, run = 0;
+
+  App.setLang = v => { App.lang = v === 'sl' ? 'sl' : 'en'; document.documentElement.lang = App.lang; App.schoolLang(App.lang); };
+  App.pickClass = (area, id) => ss.set('robodisce.class.' + area, id);
+  const mine = area => S.me.classes.filter(c => c.role === (area === 't' ? 'teacher' : 'student')), pick = area => { const l = mine(area), id = ss.get('robodisce.class.' + area); return l.find(c => c.id === id) || l[0] || null; };
+  const teacher = () => S.me.role === 'teacher' || mine('t').length > 0;
+  const homeArea = () => (S.me.role === 'admin' ? 'a' : teacher() ? 't' : 's'), HOME = { a: '#/a/licences', t: '#/t/home', s: '#/s/home' };
+  const may = area => (area === 'a' ? S.me.role === 'admin' : area === 't' ? teacher() || S.me.role === 'admin' : area === 's' ? mine('s').length > 0 : false);
+
+  function problem(e, again) { console.warn(e); show(App.mini(h('p', { role: 'alert' }, App.errText(e)), UI.button(t('again'), again, { kind: 'pri' }))); }
+
+  // draws the page of the address
+  App.go = async () => {
+    if (!ready) return; const my = ++run;
+    const m = /^#\/([sta])\/([a-z]+)$/.exec(location.hash), area = m && m[1], page = m && m[2], home = HOME[homeArea()];
+    if (!m || !may(area) || !V[`${area}/${page}`]) { if (location.hash !== home) { location.replace(home); return; } }
+    const a = m ? area : homeArea(), cls = a === 'a' ? null : pick(a);
+    if (a === 's' && !cls) { join(); return; }
+    if (a === 't' && !cls && page !== 'profile' && page !== 'settings') { V.firstClass(show, createClass); return; }
+    try {
+      const el = await V[`${a}/${page}`]({ cls }); if (my !== run) return;
+      const before = root.firstChild && root.dataset.page; show(el); root.dataset.page = `${a}/${page}`; const title = root.querySelector('h1'); document.title = `${title ? (title.querySelector('option:checked') || title).textContent : ''} – RoboDisce`;
+      if (before && before !== root.dataset.page && title) title.focus({ preventScroll: true });
+    } catch (e) { if (my === run) problem(e, App.go); }
+  };
+  async function createClass(name) { const id = await S.createClass(name); App.pickClass('t', id); await S.start(); await App.go(); }
+  App.createClass = createClass;
+  // what is shown after a class or role has changed
+  App.refresh = async () => { await S.start(); };
+
+  // a code of the teacher (T-…) or of a class
+  async function use(code) {
+    const c = code.trim().toUpperCase().replace(/\s+/g, '');
+    if (c.startsWith('T-')) await S.teacherCode(c); else { const r = await S.join(c); App.pickClass('s', r.class_id); }
+    await App.begin(c.startsWith('T-') ? 't' : 's');
+  }
+  const join = text => V.join(show, use, text);
+
+  // after every sign-in: account, kept code, invitations, page. area = where to go first
+  App.begin = async area => {
+    ready = false; run++;
+    try {
+      if (!(await S.session())) { signIn(); return; }
+      await S.start(); App.setLang(S.me.locale || App.lang); if (!S.me.locale) S.saveProfile({ locale: App.lang }).catch(() => {});
+      S.photo().then(p => { if (p && !UI.myPhoto) { UI.myPhoto = p; const a = root.querySelector('.acc .av'); if (a) a.replaceWith(UI.avatar('', '', p)); } }).catch(() => {});
+      const code = ss.get(CODE); let bad = null;
+      if (code) {
+        try { if (code.startsWith('T-')) await S.teacherCode(code); else App.pickClass('s', (await S.join(code)).class_id); area = code.startsWith('T-') ? 't' : 's'; ss.set(CODE, null); await S.start(); }
+        catch (e) { if (App.errKey(e) === 'eNet') throw e; ss.set(CODE, null); bad = App.errText(e); }
+      }
+      if (S.me.invites.length) { V.invite(show, S.me.invites[0], () => App.begin('s')); return; }
+      if (homeArea() === 's' && !mine('s').length) { join(bad); return; }
+      if (bad) note(bad, 8000);
+      ready = true;
+      const h0 = location.hash; if (area && may(area) && !(h0.startsWith(`#/${area}/`))) location.replace(HOME[area]);
+      await App.go();
+    } catch (e) { problem(e, () => App.begin(area)); }
+  };
+  function signIn() { root.removeAttribute('data-page'); document.title = 'RoboDisce'; UI.myPhoto = null; V.signIn(show, () => App.begin()); }
+
+  // sign out: nothing of this person stays in the browser, but unsent work is not thrown away silently
+  App.leaveBrowser = async () => { const id = S.me && S.me.id; ready = false; await S.signOut(); if (id) await S.forget(id); history.replaceState(null, '', location.pathname); signIn(); };
+  App.signOut = async () => { if (S.unsent() && !(await UI.ask({ title: t('unsentTitle'), text: t('unsentText'), ok: t('signOutAnyway') }))) return; await App.leaveBrowser(); };
+
+  const q = new URLSearchParams(location.search), code = (q.get('join') || '').trim().toUpperCase();
+  if (q.has('join')) { if (/^[A-Z0-9-]{3,14}$/.test(code)) ss.set(CODE, code); q.delete('join'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }
+  App.setLang(App.schoolLang() || (/^sl\b/i.test(navigator.language || '') ? 'sl' : 'en'));
+  window.addEventListener('hashchange', () => App.go());
+  if (App.schoolClient()) { S.onSignOut(() => { ready = false; signIn(); }); App.begin(); } else signIn();
+})();

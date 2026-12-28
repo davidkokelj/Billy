@@ -1,0 +1,67 @@
+{
+ "format": "armctrl-work",
+ "version": 1,
+ "main": {
+  "name": "MY PROGRAM",
+  "src": "' Move every axis\nMOVJ P000 VJ=30.00\n' Axis 1\nMOVJ P001 VJ=30.00\nMOVJ P000 VJ=30.00\n' Axis 2\nMOVJ P002 VJ=30.00\nMOVJ P000 VJ=30.00\n' Axis 3\nMOVJ P003 VJ=30.00\nMOVJ P000 VJ=30.00\n' Axis 4\nMOVJ P004 VJ=30.00\nMOVJ P000 VJ=30.00\n' Axis 5\nMOVJ P005 VJ=30.00\nMOVJ P000 VJ=30.00\n' Axis 6\nMOVJ P006 VJ=30.00\nMOVJ P000 VJ=30.00\nEND\n",
+  "pos": {
+   "P000": [
+    0,
+    -90,
+    90,
+    -90,
+    90,
+    0
+   ],
+   "P001": [
+    40,
+    -90,
+    90,
+    -90,
+    90,
+    0
+   ],
+   "P002": [
+    0,
+    -65,
+    90,
+    -90,
+    90,
+    0
+   ],
+   "P003": [
+    0,
+    -90,
+    60,
+    -90,
+    90,
+    0
+   ],
+   "P004": [
+    0,
+    -90,
+    90,
+    -50,
+    90,
+    0
+   ],
+   "P005": [
+    0,
+    -90,
+    90,
+    -90,
+    130,
+    0
+   ],
+   "P006": [
+    0,
+    -90,
+    90,
+    -90,
+    90,
+    60
+   ]
+  }
+ },
+ "subs": []
+}

@@ -73,7 +73,7 @@
     const a = p[bi], c = p[bi + 1], d = p[bi + 2];
     out[0] = R[0] * a + R[1] * c + R[2] * d + t[0]; out[1] = R[3] * a + R[4] * c + R[5] * d + t[1]; out[2] = R[6] * a + R[7] * c + R[8] * d + t[2];
   }
-  const sub = V.sub, dot = V.dot, cross = V.cross;
+  const sub = V.sub, dot = V.dot, cross = V.cross, len = a => Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); // Math.hypot is many times slower
   // closest point to the origin on a segment / triangle; returns { v, s: remaining simplex }
   function seg(a, b) {
     const ab = sub(b, a), t = -dot(a, ab), l = dot(ab, ab);
@@ -106,12 +106,12 @@
   // distance between two hulls; stops early once it is certainly greater than `far` (returns a lower bound > far)
   function distance(h1, T1, h2, T2, far) {
     let v = sub(App.Tf.apply(T1, h1.c), App.Tf.apply(T2, h2.c)), s = [];
-    const c = V.len(v);
+    const c = len(v);
     if (c - h1.r - h2.r > far) return c - h1.r - h2.r;
     if (c < 1e-9) v = [1, 0, 0];
     for (let it = 0; it < 32; it++) {
       support(h1, T1, -v[0], -v[1], -v[2], pa); support(h2, T2, v[0], v[1], v[2], pb);
-      const w = [pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]], vl = V.len(v), low = dot(v, w) / vl;
+      const w = [pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]], vl = len(v), low = dot(v, w) / vl;
       if (low > far) return low;
       if (s.length && (vl - low < 1e-5 || s.some(p => Math.abs(p[0] - w[0]) + Math.abs(p[1] - w[1]) + Math.abs(p[2] - w[2]) < 1e-9))) return vl;
       s.push(w);
@@ -120,7 +120,7 @@
       v = r.v; s = r.s;
       if (dot(v, v) < 1e-12) return 0;
     }
-    return V.len(v);
+    return len(v);
   }
 
   // hull of a convex solid (corner points), and the same hull made smaller by s on every side of its box
@@ -134,6 +134,17 @@
     return hullOf(pts.map(p => p.map((x, i) => { const m = (b[0][i] + b[1][i]) / 2; return m + (x - m) * f[i]; })));
   }
   const I0 = App.Tf.I();
+  // one sphere around all hulls of a list that belong to the same body, null when they move against each other
+  function ball(list) {
+    if (list.ball !== undefined) return list.ball;
+    if (!list.length || list.some(x => x.body !== list[0].body)) return (list.ball = null);
+    const P = []; for (const x of list) for (let i = 0; i < x.h.n; i++) P.push([x.h.pts[i * 3], x.h.pts[i * 3 + 1], x.h.pts[i * 3 + 2]]);
+    const b = box(P), c = V.mul(V.add(b[0], b[1]), 0.5); let r = 0; for (const p of P) r = Math.max(r, len(sub(p, c)));
+    return (list.ball = { c, r: r + 1e-9, body: list[0].body });
+  }
+  // middle of a hull in pose T, kept in C; without a number (before sync) nothing is kept
+  const middle = (C, T, x) => (x.i === undefined ? App.Tf.apply(T[x.body], x.h.c) : C[x.i] || (C[x.i] = App.Tf.apply(T[x.body], x.h.c)));
+  const gap = (c, r, e, s) => { const u = c[0] - e[0], v = c[1] - e[1], w = c[2] - e[2]; return Math.sqrt(u * u + v * v + w * w) - r - s; };
   // distance of a point to an axis-parallel box
   function boxDist(p, lo, hi) {
     const x = p[0] < lo[0] ? lo[0] - p[0] : p[0] > hi[0] ? p[0] - hi[0] : 0, y = p[1] < lo[1] ? lo[1] - p[1] : p[1] > hi[1] ? p[1] - hi[1] : 0, z = p[2] < lo[2] ? lo[2] - p[2] : p[2] > hi[2] ? p[2] - hi[2] : 0;
@@ -301,16 +312,16 @@
       if (w.holding) T[nb + 3] = App.Tf.compose(B, w.rel);
       return T;
     }
-    // distance of a body to an object; far pairs are skipped by their boxes
+    // distance of a body to an object; far pairs are skipped by their boxes and count with the distance of the box, never as "endless" (see way)
     objDist(p, T, far) {
       const o = p.o, C = T.c || (T.c = []); let d = Infinity;
       if (!o.fixed && o.T !== o.it.T) this.moved(o);
       for (const x of this.own[p.a]) {
         const c = C[x.i] || (C[x.i] = App.Tf.apply(T[x.body], x.h.c)), r = x.h.r;
-        if (boxDist(c, o.lo, o.hi) - r > Math.min(far, d)) continue;
+        const all = boxDist(c, o.lo, o.hi) - r; if (all > Math.min(far, d)) { d = Math.min(d, all); continue; }
         for (const y of o.hulls) {
           const f = Math.min(far, d);
-          if (o.hulls.length > 1 && boxDist(c, y.lo, y.hi) - r > f) continue;
+          if (o.hulls.length > 1) { const one = boxDist(c, y.lo, y.hi) - r; if (one > f) { d = Math.min(d, one); continue; } }
           d = Math.min(d, distance(p.soft ? x.hs : x.h, T[x.body], p.soft ? y.hs : y.h, y.T, f));
           if (d === 0) return 0;
         }
@@ -329,8 +340,17 @@
     pairDist(p, T, far) {
       if (p.o) return this.objDist(p, T, far);
       if (p.b === null) return Math.max(0, this.lowest(this.own[p.a], T, p.soft) - this.floor);
-      let d = Infinity;
-      for (const x of this.own[p.a]) for (const y of this.own[p.b]) { d = Math.min(d, distance(x.h, T[x.body], y.h, T[y.body], Math.min(far, d))); if (d === 0) return 0; }
+      const C = T.c || (T.c = []), A = this.own[p.a], B = this.own[p.b], ba = ball(A), bb = ball(B), eb = bb && App.Tf.apply(T[bb.body], bb.c); let d = Infinity;
+      if (ba && bb) { const low = gap(App.Tf.apply(T[ba.body], ba.c), ba.r, eb, bb.r); if (low > far) return low; }
+      for (const x of A) {
+        const c = middle(C, T, x);
+        if (bb) { const low = gap(c, x.h.r, eb, bb.r); if (low > Math.min(far, d)) { d = Math.min(d, low); continue; } }
+        for (const y of B) {
+          const e = middle(C, T, y), f = Math.min(far, d), low = gap(c, x.h.r, e, y.h.r);
+          d = Math.min(d, low > f ? low : distance(x.h, T[x.body], y.h, T[y.body], f)); // most pairs are far apart: their spheres are enough
+          if (d === 0) return 0;
+        }
+      }
       return d;
     }
     // Clearances to keep when moving away from pose q: a pair that is already closer than its margin may not get closer.
@@ -351,14 +371,27 @@
       out.pairs = this.pairs; out.plan = lim.plan; lim.next = out;
       return out;
     }
-    // first pair that is too close, or null; lim from limits()
-    hit(q, lim, scale = 1) {
+    // For checks along one path: a pair that was far apart is checked again only when the arm has moved that far. Same result, less work.
+    // per: checks per degree from steps(), one check is at most 8 mm; both bodies of a pair can move, so the movement counts twice.
+    way(per) { return { per, q: null, pairs: null, gap: null }; }
+    // first pair that is too close, or null; lim from limits(), way: see above
+    hit(q, lim, scale = 1, way = null) {
       this.sync();
       if (lim && lim.pairs && lim.pairs !== this.pairs) lim = this.remap(lim);
-      const T = this.pose(q);
+      const T = this.pose(q); let gone = 0;
+      if (way) {
+        if (way.pairs !== this.pairs) { way.pairs = this.pairs; way.gap = new Float64Array(this.pairs.length); }
+        else { for (let k = 0; k < q.length; k++) gone += way.per[k] * Math.abs(q[k] - way.q[k]); gone *= 0.016 * App.R2D; }
+        way.q = q;
+      }
       for (let i = 0; i < this.pairs.length; i++) {
         const p = this.pairs[i], l = lim ? lim[i] : p.m, m = l < 0 ? -1 : Math.max(l * scale, Math.min(l, 0.0012));
-        if (m >= 0 && this.pairDist(p, T, m) <= m) {
+        if (m < 0) continue;
+        if (way) {
+          if ((way.gap[i] -= gone) > m + 1e-4) continue;
+          if ((way.gap[i] = this.pairDist(p, T, m + 0.03)) > m + 1e-4) continue;
+        }
+        if (this.pairDist(p, T, m) <= m) {
           // found while a motion is planned (limits with additional clearance): the simulation notes the place, see Sim.refused
           if (this.onHit && lim && lim.plan) this.onHit(p, q);
           return p;
