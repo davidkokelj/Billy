@@ -79,6 +79,7 @@ const html = readFileSync(root + 'supabase/templates/code.html', 'utf8'), auth =
   disable_signup: false, external_anonymous_users_enabled: false, security_manual_linking_enabled: true, external_email_enabled: true, mailer_autoconfirm: false,
   mailer_otp_length: 6, mailer_otp_exp: 900, mailer_subjects_magic_link: 'RoboDisce: {{ .Token }}', mailer_subjects_confirmation: 'RoboDisce: {{ .Token }}', mailer_templates_magic_link_content: html, mailer_templates_confirmation_content: html,
   rate_limit_otp: 200, rate_limit_verify: 200, rate_limit_token_refresh: 500, external_google_enabled: google, external_azure_enabled: ms,
+  hook_before_user_created_enabled: true, hook_before_user_created_uri: 'pg-functions://postgres/public/before_user_created',   // no account without a place in the licence of a school
 };
 if (mail) Object.assign(auth, { smtp_host: env.SMTP_HOST || 'smtp.gmail.com', smtp_port: env.SMTP_PORT || '465', smtp_user: env.SMTP_USER, smtp_pass: env.SMTP_PASS.replace(/ /g, ''), smtp_admin_email: env.SMTP_FROM || env.SMTP_USER, smtp_sender_name: 'RoboDisce', smtp_max_frequency: 20 });
 if (google) Object.assign(auth, { external_google_client_id: env.GOOGLE_CLIENT_ID, external_google_secret: env.GOOGLE_CLIENT_SECRET });
@@ -86,6 +87,7 @@ if (ms) Object.assign(auth, { external_azure_client_id: env.MICROSOFT_CLIENT_ID,
 await sb(`/v1/projects/${ref}/config/auth`, 'PATCH', auth);
 if (mail) await sb(`/v1/projects/${ref}/config/auth`, 'PATCH', { rate_limit_email_sent: 200 });   // only accepted after an own mail server is set
 const ways = [ms && 'microsoft', google && 'google', 'email'].filter(Boolean); say('Sign-in: ' + ways.join(', '));
+if (!(await sb(`/v1/projects/${ref}/config/auth`)).hook_before_user_created_enabled) stop('Supabase did not turn on the check of new accounts (Authentication > Hooks > Before User Created). Run "npm run setup" again.');
 
 // ---------- 5 administrator and ready-made tasks ----------
 const db = async (path, body, method = 'POST') => { const r = await fetch(`${url}/rest/v1/${path}`, { method, headers: { apikey: secret, ...(secret.startsWith('sb_') ? {} : { authorization: `Bearer ${secret}` }), 'content-type': 'application/json', prefer: 'resolution=merge-duplicates,return=minimal' }, body: body && JSON.stringify(body) }); if (!r.ok) stop(hide(`Database ${path.split('?')[0]}: ${r.status} ${await r.text()}`)); };

@@ -1,8 +1,13 @@
 # RoboDisce for teachers
 
+## Get access
+On the sign-in page choose **For schools: trial and licences** and send the form with your **school e-mail**. You get an e-mail when it is approved.
+- **Free trial:** 30 days, 1 class, 15 students. Everything works, tests too. Once per school.
+- **Licences:** one place for each student, teachers are free. During the trial you can order on your profile. Everything you made stays.
+
 ## Your first class
 1. Open the RoboDisce website and choose **Sign in with e-mail**. Type the code from the e-mail.
-2. Type your **teacher code** (it starts with `T-`). You get it from the administrator. It works for one person, for 30 days.
+2. If you got a **teacher code** (it starts with `T-`), type it. It works for one person, for 30 days.
 3. Give your class a name and choose **Create**.
 4. Open **Settings**. Choose **Copy invite link** and send the link to your students, or show them the class code. You can also add their school e-mails.
 
@@ -23,4 +28,5 @@ The check follows the planned path. It does not measure welding seams: look at t
 ## Good to know
 - **Students** shows all points. **Download points** saves a file for Excel.
 - In **Settings** you choose what students see: points, grades, tests, photos.
+- Students sign in with their **school e-mail**. Private addresses do not work.
 - **Archive** closes a class. The work stays readable, and the seats are free again.

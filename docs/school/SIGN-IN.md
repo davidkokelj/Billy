@@ -2,6 +2,10 @@
 
 **Status:** the server part is ready (`start_session`, `join_class`, `add_emails`, `become_teacher`) and `npm run setup` configures the providers. Beta: e-mail code, Google when its keys are there. Microsoft needs an Azure account with a credit card, or the help of the school's IT. ArnesAAI last.
 
+**Who can sign in:** only addresses of a school with a valid licence and a free place (`PROVIDERS.md`). Google and Microsoft make no exception: a private Gmail account is refused.
+
+**A link never acts by itself** for somebody who is already signed in: the person is asked first.
+
 ## 1 The idea in one picture
 
 ```

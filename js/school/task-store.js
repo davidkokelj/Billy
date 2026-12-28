@@ -4,7 +4,7 @@
 (function () {
   const id = App.taskId, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
   if (!id || !(UUID.test(id) || (App.preview && App.taskUser))) return;
-  let ready = null, me = null, kind = 'task';
+  let ready = null, me = null, gone = false, kind = 'task';
   const load = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('No connection. Load the page again.')); document.head.append(s); });
   const never = new Promise(() => {}), leave = to => { location.replace(to); return never; };
   const run = async make => { const r = await App.schoolCall(make); if (r.error) throw new Error(/fetch|network/i.test(r.error.message) ? 'No connection. Your program is saved in this browser.' : r.error.message); return r.data; };
@@ -14,7 +14,7 @@
     const c = App.schoolClient(); if (!c) throw new Error('The classroom is not set up yet.');
     const s = (await c.auth.getSession()).data.session; if (!s) return leave('school.html');
     if (s.user.id.slice(0, 8) !== App.taskUser) throw new Error('This task was opened by another person. Open it from your own page.');
-    me = s.user.id; return c;
+    me = s.user.id; c.auth.onAuthStateChange(e => { if (e === 'SIGNED_OUT') { gone = true; location.replace('school.html'); } }); return c;
   })());
   const words = d => (App.schoolLang() === 'sl' && d.sl ? Object.assign({}, d, d.sl) : d);
   const newest = async () => (await run(async () => (await db()).from('submissions').select('id, handed_in_at').eq('assignment_id', id).eq('student_id', me).order('attempt', { ascending: false }).limit(1)))[0] || null;
@@ -34,7 +34,7 @@
       return Object.assign({}, words(a.definition), { kind: a.kind, endsAt });
     },
     async draft() { const c = await db(), d = (await run(() => c.from('drafts').select('work, saved_at').eq('assignment_id', id).eq('student_id', me)))[0]; return d ? { work: d.work, savedAt: new Date(d.saved_at).toISOString() } : null; },
-    async saveDraft(work) { const c = await db(), saved_at = new Date().toISOString(); await run(() => c.from('drafts').upsert({ assignment_id: id, work, saved_at }, { onConflict: 'assignment_id,student_id' })); return saved_at; },
+    async saveDraft(work) { const c = await db(); if (gone) return never; const saved_at = new Date().toISOString(); await run(() => c.from('drafts').upsert({ assignment_id: id, work, saved_at }, { onConflict: 'assignment_id,student_id' })); return saved_at; },
     async handed() { await db(); const s = await newest(); return s ? { at: s.handed_in_at } : null; },
     async handIn(work) { const c = await db(), s = await run(() => c.rpc('hand_in', { assignment: id, program: work })); App.schoolCheck(s); },   // the check runs on; if it fails, the review of the teacher starts it again
     async submission(sid) {

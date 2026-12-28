@@ -16,6 +16,7 @@ const rest = (path: string, key: string, token: string | null, init: RequestInit
 // One calculation after the other: the time limit counts real time, so programs calculated side by side would steal time from each other.
 let queue: Promise<unknown> = Promise.resolve(), waiting = 0;
 const inTurn = (job: () => Promise<any>) => { waiting++; const p = queue.then(job).finally(() => { waiting--; }); queue = p.catch(() => {}); return p; };
+const slowRuns = new Map<string, number>();   // a program that is always too slow must not block the others again and again; the review of the teacher calculates it
 const busy = () => answer({ error: 'Many programs at the same time. Try again.' }, 503);   // the website tries again
 
 Deno.serve(async req => {
@@ -31,11 +32,11 @@ Deno.serve(async req => {
     const show = (x: any) => answer(teacher || s.assignments.kind === 'task' ? { points: x.points, max: x.max, report: x.report } : { ok: true });   // points of a test come from the teacher
     const done = Array.isArray(s.results) ? s.results[0] : s.results;
     if (done) return show(done);
-    if (waiting >= 4) return busy();
+    if (waiting >= 4 || (slowRuns.get(submission) || 0) >= 8) return busy();
     let r: any, slow = false;
     try { r = await inTurn(async () => { const t = performance.now(), x = await App.Check.evaluate(App, s.assignments.definition, s.work, { ms: 1200 }); slow = performance.now() - t > 1100; return x; }); }
     catch (e) { r = { points: 0, max: s.assignments.definition.checks.reduce((a: number, c: any) => a + c.points, 0), checks: [], error: String((e as Error).message).slice(0, 300) }; }
-    if (slow) return busy();   // never store a result that only ran out of time; the review of the teacher has more time
+    if (slow) { if (slowRuns.size > 2000) slowRuns.clear(); slowRuns.set(submission, (slowRuns.get(submission) || 0) + 1); return busy(); }   // never store a result that only ran out of time; the review of the teacher has more time
     const row = { submission_id: submission, points: r.points, max: r.max, report: { checks: r.checks, error: r.error || null, time: r.time ?? null }, engine_version: VERSION };
     const w = await rest('results?on_conflict=submission_id', service, null, { method: 'POST', body: JSON.stringify(row), headers: { prefer: 'resolution=ignore-duplicates,return=minimal' } });
     if (!w.ok) throw new Error(await w.text());

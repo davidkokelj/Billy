@@ -4,7 +4,7 @@
 'use strict';
 (function (root) {
   const ENGINE = ['core', 'geom', 'robot', 'library', 'kin', 'cell', 'tools', 'collide', 'world', 'tune', 'sim', 'program', 'lines', 'params', 'design'];
-  const N = 6, MAX_SRC = 100000, MAX_SUBS = 50;
+  const N = 6, MAX_SRC = 100000, MAX_SUBS = 50, MAX_LINES = 5000;
   const NAME = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$/, POS = /^P\d{3}$/;
   const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
 
@@ -51,7 +51,7 @@
 
   const CHECKS = {
     program_ends: (c, x) => ({ ok: x.run.end === 'end' && !x.run.problems.length, info: x.first || (x.run.end === 'end' ? 'No error' : 'The program does not come to its end') }),
-    no_collision: (c, x) => { const p = x.run.problems.find(e => /^Collision:/.test(e.msg)); return { ok: x.run.moves > 0 && x.run.end !== 'limit' && !p && !(x.run.problems.length), info: p ? p.msg : x.first || (x.run.moves ? 'Checked along the whole path' : 'The arm did not move') }; },
+    no_collision: (c, x) => { const p = x.run.problems.find(e => /^Collision:/.test(e.msg)); return { ok: x.run.motions > 0 && x.run.end !== 'limit' && !p && !(x.run.problems.length), info: p ? p.msg : x.first || (x.run.motions ? 'Checked along the whole path' : 'The arm did not move') }; },
     parts_in: (c, x) => {
       const box = x.items.find(i => i.id === c.object); if (!box) throw new Error(`The object "${c.object}" of the task does not exist.`);
       const n = x.items.filter(i => i.part && !i.held && inside(x.App, box, i)).length;
@@ -63,7 +63,8 @@
       return { ok: !it.held && d <= c.tol, info: `${it.name} is ${d.toFixed(1)} mm away` };
     },
     time_max: (c, x) => ({ ok: x.run.end === 'end' && x.run.time <= c.seconds, info: x.run.end === 'end' ? `${x.run.time.toFixed(1)} s` : 'The program does not come to its end' }),
-    uses: (c, x) => { const n = x.ops.filter(o => o === c.op).length; return { ok: n >= (c.min || 1), info: `${c.op} is used ${n} times` }; },
+    // only instructions that were executed, and motions only when the arm moved: lines behind END bring no points
+    uses: (c, x) => { const n = [...x.run.used].filter(i => i.op === c.op).length; return { ok: n >= (c.min || 1), info: `${c.op} is used ${n} times` }; },
     not_used: (c, x) => { const n = x.ops.filter(o => o === c.op).length; return { ok: n === 0, info: n ? `${c.op} is used ${n} times` : 'Not used' }; },
     lines_max: (c, x) => { const n = [x.work.main, ...x.work.subs].reduce((a, p) => a + lines(p.src), 0); return { ok: n <= c.lines, info: `${n} lines` }; },
   };
@@ -74,6 +75,7 @@
     const w = readWork(work), id = task.record.robotId;
     const main = Object.assign({ id: 'main', robotId: id }, w.main), subs = w.subs.map((p, i) => Object.assign({ id: 'sub' + i, robotId: id }, p));
     const pl = makeSim(App, task.record).planner();
+    if ([main, ...subs].reduce((a, p) => a + p.src.split('\n').length, 0) > MAX_LINES) throw new Error(`The program has more than ${MAX_LINES} lines.`);
     const run = await App.Program.simulate(pl, main, subs, { limit: 3000, ms: opt.ms || 10000, max: 3 });
     const p0 = run.problems[0], x = { App, work: w, run, items: pl.world.items, first: p0 ? `${p0.prog}, line ${p0.line + 1}: ${p0.msg}` : '',
       ops: [main, ...subs].flatMap(p => App.Program.parse(p.src, p.pos).ins.map(i => i.op)) };

@@ -20,9 +20,11 @@
     connect: kind => run(() => db().auth.linkIdentity({ provider: PROVIDER[kind], options: { redirectTo: back(), scopes: 'email' } })),
     ways: async () => { const r = await run(() => db().auth.getUserIdentities()); return r.identities.map(i => (i.provider === 'azure' ? 'microsoft' : i.provider)); },
     onSignOut: fn => db().auth.onAuthStateChange(e => { if (e === 'SIGNED_OUT' && me) { me = null; fn(); } }),
-    start: async () => { me = await rpc('start_session'); return me; },
+    start: async () => { const r = await rpc('start_session'); if (r.refused) { await S.signOut(); throw Object.assign(new Error(r.refused), { refused: true }); } me = r; return me; },
+    request: v => rpc('send_request', v), licence: () => rpc('my_licence'),
     // ends the session here only; other computers stay signed in
-    signOut: async () => { me = null; await db().auth.signOut({ scope: 'local' }).catch(() => {}); },
+    // "Stay signed in" belongs to one person, so it ends here too
+    signOut: async () => { me = null; await db().auth.signOut({ scope: 'local' }).catch(() => {}); App.schoolStay(false); },
     join: code => answer('join_class', { code }), teacherCode: code => answer('become_teacher', { code }), invite: (c, accept) => answer('answer_invite', { class: c, accept }),
     // ---------- student ----------
     work: c => rpc('my_work', { class: c }),
@@ -66,6 +68,7 @@
     // ---------- administrator ----------
     schools: () => rpc('admin_overview'), saveSchool: (school_name, school) => rpc('admin_save_school', { school_name, school: school || null }), saveLicence: v => rpc('admin_save_licence', v),
     newTeacherCode: school => rpc('admin_teacher_code', { school, uses: 1 }), removeTeacher: teacher => rpc('admin_remove_teacher', { teacher }),
+    requests: () => rpc('admin_requests'), approve: v => rpc('admin_approve', v), decline: request => rpc('admin_decline', { request }), saveDomains: (school, list) => rpc('admin_save_domains', { school, list }), removeAccount: person => rpc('admin_remove_account', { person }),
 
     // ---------- what this browser keeps of a person ----------
     unsent: () => { const u = me && me.id.slice(0, 8); return !!u && Object.keys(localStorage).some(k => k.includes('-u-' + u) && k.endsWith('.dirty')); },

@@ -166,3 +166,5 @@ dialog>form{display:flex;flex-direction:column;gap:16px}dialog .bs{display:flex;
 .login{flex-direction:column-reverse}.pic{flex:none;height:240px}.form{align-items:flex-start}.res{min-width:0}.res .in-l{display:none}.res .in-s{display:block;font-weight:400;color:var(--dark)}#note{bottom:80px}}
 @media(prefers-reduced-motion:reduce){*,::backdrop{animation:none!important;transition:none!important}.pause{display:none}}
 .r1:not(:has(.next)){flex:0 0 auto}.r1:not(:has(.next)) .side{flex-direction:row;flex-wrap:wrap}.r1:not(:has(.next)) .side>*{flex:1 1 280px}
+input[type=date]:focus{outline:3px solid var(--black);outline-offset:2px}
+.f340 label{font-weight:600}.f340 button.link{text-decoration:underline;text-underline-offset:3px}

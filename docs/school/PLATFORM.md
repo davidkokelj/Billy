@@ -102,13 +102,13 @@ Also the real ArmCtrl. The handed-in program is loaded and can be run. Points st
 
 ### 12 Teacher profile (`screens/TeacherProfile.html`)
 ![Teacher profile](img/TeacherProfile.png)
-Opened with the name at the top right: photo, language, ways to sign in, sign out.
+Opened with the name at the top right: photo, language, ways to sign in, sign out. **Licence** shows the last day and the places, with **Order licences**.
 
 ## Administrator
 
 ### 13 Licences (`screens/AdminLicences.html`)
 ![Licences](img/AdminLicences.png)
-Only for David (`ADMIN_EMAIL`). Add a school, seats, end date, switch a licence on or off, make a teacher code, remove a teacher (Edit shows the teachers of the school). How a licence works: `PROVIDERS.md`. The name at the top right opens the same profile screen as for a teacher.
+Only for David (`ADMIN_EMAIL`). Add a school, seats, end date, switch a licence on or off, make a teacher code, remove a teacher (Edit shows the teachers of the school). Also here: the e-mail addresses of the school, requests for a trial or licences with **Approve** and **Decline**, and accounts that are in no class. How a licence works: `PROVIDERS.md`. The name at the top right opens the same profile screen as for a teacher.
 
 ## Tests
 A test is a task with a time limit, one attempt and no Check button. The server starts and stops the time. It is not an exam with supervision: nobody sees what else is open on the computer. Say this to teachers.
@@ -118,6 +118,8 @@ A test is a task with a time limit, one attempt and no Check button. The server 
 | Case | Text |
 |---|---|
 | Wrong class code | There is no class with this code. Ask your teacher. |
+| Address of no school | Your school does not use RoboDisce yet. Use your school e-mail or ask your teacher. |
+| No free place | All places of your school are taken. Ask your teacher. |
 | Wrong e-mail code | This code is wrong or too old. Send a new one. |
 | No attempts left | You have used all 3 attempts. Ask your teacher. |
 | Due date over | Time is over. Your program is saved, but it can't be handed in. |

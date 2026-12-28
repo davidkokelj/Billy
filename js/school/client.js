@@ -10,6 +10,8 @@
   App.schoolClient = () => {
     const c = App.SchoolConfig; if (!c || !c.url || !window.supabase) return null;
     if (!db) db = window.supabase.createClient(c.url, c.key, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true, storageKey: 'robodisce.session', storage } });
+    // signed out in another tab: this tab forgets the session too
+    if (!db.robodisce) { db.robodisce = true; db.auth.onAuthStateChange(e => { if (e === 'SIGNED_OUT') { set(localStorage, 'robodisce.session', null); set(sessionStorage, 'robodisce.session', null); } }); }
     return db;
   };
   App.schoolStay = on => {

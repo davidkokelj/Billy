@@ -659,13 +659,13 @@
   // opt: limit = greatest number of motions and waits, ms = greatest calculation time, max = greatest number of problems,
   // alive() → false stops with an error. end: 'end' | 'loop' (repeats itself for ever) | 'limit' | 'error'
   async function simulate(pl, prog, subs, opt = {}) {
-    const limit = opt.limit || 3000, ms = opt.ms || 20000, max = opt.max || 5, m = new Machine(prog, subs), out = { problems: [], steps: 0, moves: 0, time: 0, end: 'end', q: null };
+    const limit = opt.limit || 3000, ms = opt.ms || 20000, max = opt.max || 5, m = new Machine(prog, subs), out = { problems: [], steps: 0, moves: 0, motions: 0, used: new Set(), time: 0, end: 'end', q: null };   // motions: the arm really moved; used: instructions that were executed
     const add = (msg, line, p) => {
       if (!out.problems.some(e => e.line === line && e.msg === msg && e.progId === p.id)) out.problems.push({ progId: p.id, prog: p.name, line, msg });
       return out.problems.length >= max;
     };
     const bad = m.check();
-    if (bad.length) { bad.forEach(e => add(e.msg, e.line, e.prog)); out.end = 'error'; return out; }
+    if (bad.length) { bad.slice(0, max).forEach(e => add(e.msg, e.line, e.prog)); out.end = 'error'; return out; }
     const w = pl.world, seen = new Map(), t0 = performance.now();
     let q = Array.from(pl.q), last = t0, idle = 0;
     const stop = end => { out.end = end; out.q = q; return out; };
@@ -682,10 +682,12 @@
       out.steps++;
       if (++idle > GUARD) { add(NO_MOTION, i.line, p); return stop('error'); }
       let e = null;
+      if (!MOVES[i.op]) out.used.add(i);
       if (MOVES[i.op]) {
         const r = m.motion(pl, i, q);
         m.goal = null;
         if (r.error && (add(r.error, i.line, p) || !r.end)) return stop('error'); // goes on from the taught position
+        if (r.traj && r.traj.T > 1e-3) { out.motions++; for (let k = 0; k < r.span; k++) out.used.add(unit.code.ins[from + k]); }
         q = r.end.slice(); pl.q = q; m.pc += r.span; out.moves++; idle = 0;
         if (r.traj) out.time += r.traj.T;
       } else if (i.op === 'TIMER') { out.time += i.t; out.moves++; idle = 0; m.pc++; }

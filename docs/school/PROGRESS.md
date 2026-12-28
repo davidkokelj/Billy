@@ -12,11 +12,55 @@
 | 7 Administrator | done |
 | 8 Own data | done |
 | 9 Six tasks | done, every solution ran to its end in the simulator |
-| 10 Browser round | done: E01 to E16 |
-| 11 Compare and polish | doing |
-| 12 Attack, publish, hand over | todo |
+| 10 Browser round | done: E01 to E16, plus E17 (trial and order) and E18 (shared computers) |
+| 11 Compare and polish | done, list below |
+| 12 Attack, publish, hand over | attack done, list below. Publishing: blocked by David, see step 2 |
+| 13 Accounts only with a licence, free trial, orders (David, 2026-12-28) | done, `PROVIDERS.md` |
+
+## Compared with the approved pictures (1440 and 390 pixels)
+| Screen | Result |
+|---|---|
+| Sign in, code | Same. Only the ways that are set up are shown, plus "For schools", "Privacy" and "Send a new code" |
+| Join class | Same, plus "Sign out" |
+| Student home, edit, simple | Same. Without a next task the upper row is only as high as its blocks |
+| Student tasks | Same |
+| Student profile | Same, plus "Name", "Stay signed in" and "My data" (`PLAN.md`, step 8). No ArnesAAI, it does not work yet |
+| Teacher home | Same, "Late" next to the day |
+| Teacher students | Same, plus a small cross to remove a student |
+| Teacher new task | Six ready-made tasks instead of four cells |
+| Teacher settings | Same, plus "Replace code" and "Classes". "Other classrooms" has only "Copy link", the rest does not work yet |
+| Teacher profile | Same, plus "Licence", "Name", "Stay signed in" and "My data" |
+| Licences | Same, plus requests and the addresses of the school. "From", "Active" and the teachers appear with Edit |
+| Task, review | The real ArmCtrl |
+
+Checked with the keyboard only: sign in, licences, both profiles, settings, dialogs (Escape closes, the focus goes back). With `prefers-reduced-motion` nothing moves, and the robot is a still picture.
+
+## Attack
+A second agent tried to break the classroom on the test system. It could not read other people's data, become teacher or administrator, or run a script.
+
+| Found | Now |
+|---|---|
+| Full points without moving the arm (instructions behind END were counted) | Fixed: only executed instructions count, and motions only when the arm moves |
+| A teacher who left the school could open the class again | Fixed |
+| "Download my data" showed the points of a test too early | Fixed |
+| "Stay signed in" stayed for the next person; other tabs kept the session | Fixed |
+| A link joined a class or changed the school without asking | Fixed: it asks first |
+| A program with 66,000 lines blocked the check | Fixed: at most 5000 lines, and a program that is always too slow no longer blocks others |
+| A program with a wrong name could not be reviewed | Fixed |
+| A teacher changed the school, the old classes went on | Fixed: they are archived |
+| Turned-off tests could be started | Fixed |
+| Many tries for a code at the same moment | Lock added |
+| A school with 2 places can teach 4 students by archiving and opening classes in turn | Left: never more than 2 at the same time |
+| Deleting the account gives new attempts for tasks (not for tests) | Left: the new account needs a place, and the old work is gone |
+| A teacher who left can still read the own archived classes | Left: the finished database test needs it, because the teacher deletes the classes. Decide this before selling |
+
+Tests for this: `tests/accounts.test.mjs` (`npm run test:accounts`), E17, E18.
 
 ## Decisions
+- `supabase/migrations/20261228200000_accounts.sql`: addresses of the schools, places, requests, trial, and the fixes above. The paid licence keeps the old rule "1 class with 5 students" after its end, a trial does not.
+- `tools/seed-local.mjs` makes a school for the addresses of the tests, because nobody without a school can sign in any more. `tests/db.test.mjs` is unchanged.
+- `tools/setup.mjs` turns on the check of new accounts and stops when Supabase did not accept it.
+- The website sends no mail itself. After "Approve" David's own mail program opens with a finished text.
 - The package's `.claude/settings.json` is not in the repository. It changes what Claude Code may do without asking, so David adds it himself if he wants it.
 - No Docker on this computer: the database tests run in the GitHub Action "School".
 - `supabase/migrations/20261228150000_classroom.sql`, four changes to the finished database:

@@ -40,20 +40,28 @@ Decided on 2026-12-28. Limits were read on the providers' own pages on that day.
 
 An account belongs to a school. The school has a licence. No keys, nothing to install.
 
+**No account without a licence.** A person can sign in for the first time only with an address of a school that has a valid licence, for example `@sts.example.si`. This is the same for e-mail, Google and Microsoft: Supabase asks our database before it makes an account (`before_user_created`), and the first sign-in checks again. Free mail services such as Gmail can't be the address of a school. The part after the @ must be exactly the same: `@example.si` does not include `@sts.example.si`, so add both.
+
 | Field | Meaning |
 |---|---|
-| `plan` | `beta` (free) or `school` (paid) |
-| `seats` | Different students in classes that are not archived. Teachers are free |
+| `plan` | `trial` (free trial), `school` (paid) or `beta` (free, for the pilot) |
+| `seats` | Places. A student takes one with the first sign-in. It is free again when all classes of the student are archived or the account is deleted. Teachers are free |
 | `starts_on`, `ends_on` | Both days included |
 | `active` | The switch: on after the invoice is paid |
 | `note` | Invoice number |
 
 **The way of a licence**
-1. David adds the school on the screen Licences (`#/a/licences`) and presses **Teacher code**.
-2. The teacher signs in and types the code. Now this account is a teacher of that school.
-3. The teacher makes classes. Students join until the seats are used.
+1. On the sign-in page a teacher opens **For schools: trial and licences** and sends the form. This needs no account and gives no rights.
+2. David sees it on the screen Licences (`#/a/licences`) and presses **Approve**. Places and the last day can be changed there. This makes the school, its address, the licence and the teacher in one step. **Write e-mail** opens a finished message in David's mail program.
+3. The teacher signs in and creates a class. No code is needed.
+4. Students sign in with their school e-mail until the places are used.
+5. The teacher orders with **Order licences** on the profile. **Approve** turns the trial into a licence. Classes, accounts and points stay.
 
-**Without a valid licence** every teacher keeps 1 class with 5 students. When a licence ends, nothing is deleted. Students can read everything and still hand in tasks they already have. New classes, new students and new tasks are blocked while there is more than the free size. An archived class is closed: it can be read, but nothing can be given or handed in, and opening it again needs free seats.
+Without the form: David adds the school with its addresses, and gives each teacher a **Teacher code**.
+
+**Free trial:** 30 days, 15 students, 1 class, once per school, only with a school address. Everything else works, tests too, because a teacher should see the whole product with a real group. After the last day everything can be read, but there are no new tasks, classes or accounts. The start values are in `js/school/view-sign-in.js` (`TRIAL`).
+
+**When a paid licence ends** (not a trial) nobody new can get an account, and every teacher keeps 1 class with 5 students. When a licence ends, nothing is deleted. Students can read everything and still hand in tasks they already have. New classes, new students and new tasks are blocked while there is more than the free size. An archived class is closed: it can be read, but nothing can be given or handed in, and opening it again needs free seats.
 
 All of this is decided in the database (`supabase/migrations`), never in the browser.
 
@@ -63,7 +71,7 @@ All of this is decided in the database (`supabase/migrations`), never in the bro
 3. Own domain, mail service with that domain.
 4. Before selling also: a second teacher in a class, a captcha, a limit on calls of the check.
 5. Agreement about data protection with each school. Many students are minors: ask a lawyer.
-6. Change the licence of the school from `beta` to `school`.
+6. Change the licence of the school from `beta` to `school`, or approve its order.
 7. Check the name RoboDisce, the robot names and the source of the robot models.
 
 ## Sources

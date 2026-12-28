@@ -173,7 +173,8 @@
       if (r.lengths) p.lengths = r.lengths;
       await App.Projects.put(p);
     }
-    if (review) T.res = await App.Check.evaluate(App, t, T.sub.work);
+    // a program that can't be calculated is reviewed too: 0 points, the teacher decides
+    if (review) T.res = await App.Check.evaluate(App, t, T.sub.work).catch(e => ({ points: 0, max: t.checks.reduce((a, c) => a + c.points, 0), checks: t.checks.map(c => ({ id: c.id, type: c.type, ok: false, points: 0, max: c.points, info: e.message })), end: 'error', time: 0, problems: [] }));
     if (!App.Session.open(p)) throw new Error('The task could not be opened.');
     initBar(); paint(); App.Shell.openWindow('left', 'task');
     App.on('changed', touch); // in a review this only keeps the browser from asking when the teacher leaves

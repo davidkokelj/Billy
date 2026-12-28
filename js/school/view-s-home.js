@@ -8,7 +8,7 @@
     const row = (a, right) => h('li', {}, W.row(a, '', picture(a), h('b', { class: 'grow' }, App.taskTitle(a)), right));
     const day = a => (a.due_at ? h('span', { class: 'day' }, h('b', {}, new Date(a.due_at).getDate()), month(a.due_at)) : null);
     const body = {
-      points: () => (cls.show_points && work.length ? [h('div', { class: 'big-n' }, num(s.points), h('span', {}, ' ' + t('of', { n: num(s.of) }))), h('div', { class: 'prog' }, W.bar(s), h('span', { class: 'grey' }, t(s.wait ? 'progressWait' : 'progress', s)))] : null),
+      points: () => (cls.show_points && s.of > 0 ? [h('div', { class: 'big-n' }, num(s.points), h('span', {}, ' ' + t('of', { n: num(s.of) }))), h('div', { class: 'prog' }, W.bar(s), h('span', { class: 'grey' }, t(s.wait ? 'progressWait' : 'progress', s)))] : null),
       tests: () => (cls.show_tests && tests.length ? h('ul', { class: 'list' }, tests.sort((a, b) => b.open - a.open || (a.due_at || '9').localeCompare(b.due_at || '9')).slice(0, 3).map(a => h('li', {}, W.row(a, '', day(a), h('span', { class: 'grow' }, h('b', {}, App.taskTitle(a)), h('br'), h('span', { class: 'grey' }, t('minutes', { n: a.minutes }))), a.state === 'new' ? null : W.state(a))))) : null),
       todo: () => (rest.length ? h('ul', { class: 'list' }, rest.slice(0, 5).map(a => row(a, a.state === 'redo' ? W.state(a) : h('span', { class: 'grey nw' }, a.due_at ? short(a.due_at) : '')))) : null),
       done: () => { const d = done.filter(a => a.kind === 'task' || !cls.show_tests || a.state === 'points'); return d.length ? h('ul', { class: 'list' }, d.slice(0, 5).map(a => row(a, W.state(a)))) : null; },

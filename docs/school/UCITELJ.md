@@ -1,8 +1,13 @@
 # RoboDisce za učitelje
 
+## Dostop
+Na strani za prijavo izberi **Za šole: preizkus in licence** in pošlji obrazec s **šolskim e-naslovom**. Ko je prošnja odobrena, dobiš e-pošto.
+- **Brezplačni preizkus:** 30 dni, 1 razred, 15 učencev. Vse deluje, tudi testi. Enkrat na šolo.
+- **Licence:** eno mesto za vsakega učenca, učitelji so brezplačni. Med preizkusom naročiš na svojem profilu. Vse, kar je narejeno, ostane.
+
 ## Prvi razred
 1. Odpri spletno stran RoboDisce in izberi **Prijava z e-pošto**. Vpiši kodo iz e-pošte.
-2. Vpiši **kodo za učitelja** (začne se s `T-`). Dobiš jo od skrbnika. Velja za eno osebo, 30 dni.
+2. Če imaš **kodo za učitelja** (začne se s `T-`), jo vpiši. Velja za eno osebo, 30 dni.
 3. Vpiši ime razreda in izberi **Ustvari**.
 4. Odpri **Nastavitve**. Izberi **Kopiraj povezavo** in jo pošlji učencem ali jim pokaži kodo razreda. Dodaš lahko tudi njihove šolske e-naslove.
 

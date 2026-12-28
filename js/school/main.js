@@ -43,13 +43,15 @@
   const join = text => V.join(show, use, text);
 
   // after every sign-in: account, kept code, invitations, page. area = where to go first
-  App.begin = async area => {
-    ready = false; run++;
+  App.begin = async (area, fresh) => {
+    ready = false; run++; fresh = fresh || ss.get('robodisce.signing') === '1'; ss.set('robodisce.signing', null);
     try {
       if (!(await S.session())) { signIn(); return; }
       await S.start(); App.setLang(S.me.locale || App.lang); if (!S.me.locale) S.saveProfile({ locale: App.lang }).catch(() => {});
       S.photo().then(p => { if (p && !UI.myPhoto) { UI.myPhoto = p; const a = root.querySelector('.acc .av'); if (a) a.replaceWith(UI.avatar('', '', p)); } }).catch(() => {});
-      const code = ss.get(CODE); let bad = null;
+      let code = ss.get(CODE), bad = null;
+      // somebody who was already signed in only clicked a link: ask first, then act
+      if (code && !fresh && !(await new Promise(done => V.confirmCode(show, code, done)))) { ss.set(CODE, null); code = null; }
       if (code) {
         try { if (code.startsWith('T-')) await S.teacherCode(code); else App.pickClass('s', (await S.join(code)).class_id); area = code.startsWith('T-') ? 't' : 's'; ss.set(CODE, null); await S.start(); }
         catch (e) { if (App.errKey(e) === 'eNet') throw e; ss.set(CODE, null); bad = App.errText(e); }
@@ -60,9 +62,9 @@
       ready = true;
       const h0 = location.hash; if (area && may(area) && !(h0.startsWith(`#/${area}/`))) location.replace(HOME[area]);
       await App.go();
-    } catch (e) { problem(e, () => App.begin(area)); }
+    } catch (e) { if (e.refused) signIn(App.errText(e)); else problem(e, () => App.begin(area, fresh)); }
   };
-  function signIn() { root.removeAttribute('data-page'); document.title = 'RoboDisce'; UI.myPhoto = null; V.signIn(show, () => App.begin()); }
+  function signIn(bad) { root.removeAttribute('data-page'); document.title = 'RoboDisce'; UI.myPhoto = null; V.signIn(show, () => App.begin(null, true), bad); }
 
   // sign out: nothing of this person stays in the browser, but unsent work is not thrown away silently
   App.leaveBrowser = async () => { const id = S.me && S.me.id; ready = false; await S.signOut(); if (id) await S.forget(id); history.replaceState(null, '', location.pathname); signIn(); };
@@ -70,7 +72,10 @@
 
   const q = new URLSearchParams(location.search), code = (q.get('join') || '').trim().toUpperCase();
   if (q.has('join')) { if (/^[A-Z0-9-]{3,14}$/.test(code)) ss.set(CODE, code); q.delete('join'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }
+  // Google or Microsoft came back without an account: the address says why
+  const why = q.get('error_description') || (q.get('error') && 'refused'), refused = () => { const e = why && App.errKey(why); return why ? (e ? App.t(e) : App.t('eAny')) : ''; };
+  if (why) { for (const k of ['error', 'error_code', 'error_description']) q.delete(k); ss.set('robodisce.signing', null); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '')); }
   App.setLang(App.schoolLang() || (/^sl\b/i.test(navigator.language || '') ? 'sl' : 'en'));
   window.addEventListener('hashchange', () => App.go());
-  if (App.schoolClient()) { S.onSignOut(() => { ready = false; signIn(); }); App.begin(); } else signIn();
+  if (App.schoolClient()) { S.onSignOut(() => { ready = false; signIn(); }); if (why) S.session().then(s => (s ? App.begin() : signIn(refused())), () => signIn(refused())); else App.begin(); } else signIn();
 })();
