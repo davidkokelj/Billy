@@ -77,10 +77,12 @@
   const num = x => (x == null ? '' : new Intl.NumberFormat(LOC(), { maximumFractionDigits: 2 }).format(x));
 
   // the robot at work, with a pause button; still when the person wants less movement
-  function clip() {
-    const img = h('img', { src: 'img/school/pick-loop.webp', alt: t('robotAlt') }), src = h('source', { srcset: 'img/school/pick.jpg', media: '(prefers-reduced-motion: reduce)' });
+  // wide: the picture behind the sign-in, drawn for a whole window
+  function clip(wide) {
+    const big = wide && matchMedia('(min-width: 901px)').matches, LOOP = `img/school/pick-${big ? 'wide' : 'loop'}.webp`, STILL = `img/school/pick${big ? '-wide' : ''}.jpg`;
+    const img = h('img', { src: LOOP, alt: t('robotAlt') }), src = h('source', { srcset: STILL, media: '(prefers-reduced-motion: reduce)' });
     const STOP = 'M5 3H8.5V17H5ZM11.5 3H15V17H11.5Z', GO = 'M6 3.5L16 10L6 16.5Z', b = h('button', { type: 'button', class: 'pause', 'aria-label': t('pause') }, solid(STOP)); let on = true;
-    b.addEventListener('click', () => { on = !on; img.src = on ? 'img/school/pick-loop.webp' : 'img/school/pick.jpg'; b.setAttribute('aria-label', t(on ? 'pause' : 'play')); b.replaceChildren(solid(on ? STOP : GO)); });
+    b.addEventListener('click', () => { on = !on; img.src = on ? LOOP : STILL; b.setAttribute('aria-label', t(on ? 'pause' : 'play')); b.replaceChildren(solid(on ? STOP : GO)); });
     return [h('picture', { class: 'clip' }, src, img), b];
   }
   const logo = () => h('div', { class: 'logo' }, h('img', { src: 'img/school/robodisce-wordmark.svg', alt: 'RoboDisce' }));

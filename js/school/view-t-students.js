@@ -15,10 +15,10 @@
     };
     const csv = () => save(`${cls.name.replace(/[^\p{L}\p{N}]+/gu, '-')}.csv`, '\ufeff' + [[t('student'), ...tasks.map(a => App.taskTitle(a)), t('total')], ...w.students.map(s => [s.name, ...tasks.map(a => { const x = w.of(a, s); return back(x) ? Number(x.grades.points) : ''; }), total(s)])].map(r => r.map(cell).join(';')).join('\r\n') + '\r\n', 'text/csv');
     const remove = async s => { if (await ask({ title: t('removeTitle', { name: s.name }), text: t('removeText', { name: s.name }), ok: t('remove'), check: async () => { await App.School.removeStudent(cls.id, s.id); return true; } })) App.go(); };
-    return shell({ area: 't', page: 'students', title: t('students'), actions: [w.students.length ? button(t('downloadPoints'), async () => csv()) : null, linkBtn(t('addStudents'), '#/t/settings', { kind: 'pri', icon: 'plus' })], main: w.students.length
-      ? h('section', { class: 'block tb' }, h('div', { class: 'box', tabindex: '0', role: 'region', 'aria-label': t('allPoints') }, h('table', { style: `min-width:${320 + tasks.length * 140}px` },
+    return shell({ area: 't', page: 'students', title: t('students'), actions: [w.students.length ? button(t('downloadPoints'), async () => csv()) : null, linkBtn(t('addStudents'), '#/t/settings', { kind: w.students.length ? '' : 'pri', icon: 'plus' })], main: w.students.length
+      ? h('section', { class: 'block tb' }, h('div', { class: 'box', tabindex: '0', role: 'region', 'aria-label': t('allPoints') }, h('table', { style: `min-width:${320 + tasks.length * 144}px` },
         h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'name' }, t('student')), tasks.map(a => h('th', { scope: 'col' }, App.taskTitle(a))), h('th', { scope: 'col' }, t('total')), h('td', { 'aria-hidden': 'true', style: 'border:0;height:auto' }))),
-        h('tbody', {}, w.students.map(s => h('tr', {}, h('th', { scope: 'row', class: 'name' }, h('span', {}, avatar(s.name, 'm', w.photos[s.id]), s.name)), tasks.map(a => h('td', {}, one(a, s))), h('td', { class: 'sum' }, num(total(s))), h('td', { style: 'width:60px;padding:8px' }, h('button', { type: 'button', class: 'ib', 'aria-label': t('removeStudent', { name: s.name }), onclick: () => remove(s) }, icon('close')))))))))
+        h('tbody', {}, w.students.map(s => h('tr', {}, h('th', { scope: 'row', class: 'name' }, h('span', {}, avatar(s.name, 'm', w.photos[s.id]), s.name)), tasks.map(a => h('td', {}, one(a, s))), h('td', { class: 'sum' }, num(total(s))), h('td', { style: 'width:64px;padding:8px' }, h('button', { type: 'button', class: 'ib', 'aria-label': t('removeStudent', { name: s.name }), onclick: () => remove(s) }, icon('close')))))))))
       : h('section', { class: 'block grow' }, h('p', {}, t('noStudents'))) });
   };
 })();

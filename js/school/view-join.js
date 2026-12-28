@@ -10,7 +10,7 @@
   }
   App.Views.join = (show, use, text) => { const o = one(t('joinTitle'), t('classCode'), { type: 'text', placeholder: 'ABC-234', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', maxlength: 12, class: 'join' }, t('join'), use, text); show(o.el); o.focus(); };
   App.Views.firstClass = (show, done) => { const o = one(t('createTitle'), t('className'), { type: 'text', autocomplete: 'off', maxlength: 80 }, t('create'), done); show(o.el); o.focus(); };
-  App.Views.confirmCode = (show, code, done) => show(App.mini(h('h1', {}, t(code.startsWith('T-') ? 'teacherCode' : 'joinTitle')), h('p', { class: 'kc' }, h('b', { style: 'font-size:28px' }, code)), button(t('join'), async () => done(true), { kind: 'pri' }), button(t('no'), async () => done(false))));
+  App.Views.confirmCode = (show, code, done) => show(App.mini(h('h1', {}, t(code.startsWith('T-') ? 'teacherCode' : 'joinTitle')), h('p', { class: 'kc' }, h('b', { class: 'long' }, code)), button(t('join'), async () => done(true), { kind: 'pri' }), button(t('no'), async () => done(false))));
   // the person decides; the answer is stored on the server
   App.Views.invite = (show, inv, done) => {
     const e = h('p', { class: 'err', role: 'alert' }), bad = x => { e.textContent = x; }, go = yes => async () => { e.textContent = ''; await App.School.invite(inv.class_id, yes); await done(); };

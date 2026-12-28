@@ -8,10 +8,10 @@
   const main = s => { const o = { active: 0, starts: 1, off: 2, ended: 3 }; return s.licences.slice().sort((a, b) => o[state(a)[0]] - o[state(b)[0]] || b.ends_on.localeCompare(a.ends_on))[0] || null; };
   App.Views['a/licences'] = async () => {
     const [list, asked] = await Promise.all([S().schools(), S().requests()]); let edit = null;
-    const side = h('section', { class: 'block col', style: 'flex:1 1 300px;gap:18px' });
+    const side = h('section', { class: 'block col', style: 'flex:1 1 304px' });
     async function code(s) {
       const c = await S().newTeacherCode(s.id);
-      await ask({ title: t('teacherCode'), text: t('codeOnce'), no: t('done'), ok: t('copy'), fields: [h('div', { class: 'kc' }, h('span', { class: 'grey' }, s.name), h('b', { style: 'font-size:28px;overflow-wrap:anywhere' }, c))], check: async () => { await copy(c); return true; } });
+      await ask({ title: t('teacherCode'), text: t('codeOnce'), no: t('done'), ok: t('copy'), fields: [h('div', { class: 'kc' }, h('span', { class: 'grey' }, s.name), h('b', { class: 'long' }, c))], check: async () => { await copy(c); return true; } });
     }
     function form(s) {
       edit = s; const l = s && main(s), y = new Date().getFullYear() + (new Date().getMonth() > 5 ? 1 : 0); let on = l ? l.active : true;
@@ -26,8 +26,8 @@
       side.setAttribute('aria-label', s ? s.name : t('newSchool'));
       side.replaceChildren(...[h('h2', {}, s ? s.name : t('newSchool')), n.box, w.box, h('div', { class: 'fs' }, q.box, s ? a.box : null, u.box), p.box, i.box, s ? h('div', { class: 'set' }, h('span', { class: 'grow', style: 'font-weight:600' }, t('active')), toggle(t('active'), on, async v => { on = v; })) : null,
         h('div', { class: 'acts' }, button(t('save'), save, { kind: 'pri' }), s ? button(t('cancel'), async () => form(null)) : null),
-        s && s.teachers.length ? h('div', {}, h('h2', { style: 'padding:8px 0' }, t('teachers')), h('ul', {}, s.teachers.map(x => h('li', { class: 'set', style: 'flex-wrap:wrap;padding:8px 0;gap:8px 16px' }, h('span', { class: 'grow', style: 'flex-basis:160px;overflow-wrap:anywhere' }, h('b', {}, x.name), h('br'), h('span', { class: 'grey' }, x.email)), button(t('remove'), () => gone(x), { cls: 'small-b', aria: t('removeStudent', { name: x.name }) }))))) : null,
-        s && s.waiting.length ? h('div', {}, h('h2', { style: 'padding:8px 0' }, t('noClassYet')), h('ul', {}, s.waiting.map(x => h('li', { class: 'set', style: 'flex-wrap:wrap;padding:8px 0;gap:8px 16px' }, h('span', { class: 'grow', style: 'flex-basis:160px;overflow-wrap:anywhere' }, h('b', {}, x.name), h('br'), h('span', { class: 'grey' }, x.email)), button(t('delete'), () => drop(x), { cls: 'small-b', aria: `${t('delete')}: ${x.name}` }))))) : null].filter(Boolean));
+        s && s.teachers.length ? h('div', {}, h('h2', { style: 'padding:8px 0' }, t('teachers')), h('ul', {}, s.teachers.map(x => h('li', { class: 'set wrap' }, h('span', { class: 'grow', style: 'flex-basis:160px;overflow-wrap:anywhere' }, h('b', {}, x.name), h('br'), h('span', { class: 'grey' }, x.email)), button(t('remove'), () => gone(x), { cls: 'small-b', aria: t('removeStudent', { name: x.name }) }))))) : null,
+        s && s.waiting.length ? h('div', {}, h('h2', { style: 'padding:8px 0' }, t('noClassYet')), h('ul', {}, s.waiting.map(x => h('li', { class: 'set wrap' }, h('span', { class: 'grow', style: 'flex-basis:160px;overflow-wrap:anywhere' }, h('b', {}, x.name), h('br'), h('span', { class: 'grey' }, x.email)), button(t('delete'), () => drop(x), { cls: 'small-b', aria: `${t('delete')}: ${x.name}` }))))) : null].filter(Boolean));
       if (s) n.el.focus();
     }
     form(null);
@@ -40,8 +40,8 @@
       await App.go(); if (await ask({ title: t('approved'), text: t('approvedText', { email: r.email }), ok: t('writeMail'), no: t('done') })) location.href = to;
     }
     const no = async r => { if (await ask({ title: t('declineTitle', { name: r.school }), ok: t('decline'), check: async () => { await S().decline(r.id); return true; } })) await App.go(); };
-    const inbox = asked.length ? h('section', { class: 'block', style: 'flex:1 1 100%', 'aria-label': t('requests') }, h('h2', {}, t('requests')), h('ul', {}, asked.map(r => h('li', { class: 'set', style: 'flex-wrap:wrap;padding:10px 0;gap:8px 16px' }, h('span', { class: 'grow', style: 'flex-basis:220px;overflow-wrap:anywhere' }, h('b', {}, r.school), h('br'), h('span', { class: 'grey' }, `${r.name}, ${r.email}`)), h('span', { class: 'nw' }, `${t(r.kind === 'trial' ? 'wantTrial' : 'wantOrder')}, ${r.seats}`), h('span', { class: 'grey nw' }, App.UI.ago(r.created_at)),
-      h('div', { class: 'bs2' }, button(t('approve'), () => yes(r), { kind: 'pri', cls: 'small-b', aria: `${t('approve')}: ${r.school}` }), button(t('decline'), () => no(r), { cls: 'small-b', aria: `${t('decline')}: ${r.school}` })))))) : null;
+    const inbox = asked.length ? h('section', { class: 'block t1', style: 'flex:1 1 100%', 'aria-label': t('requests') }, h('h2', {}, t('requests'), h('span', { class: 'cnt' }, asked.length)), h('ul', {}, asked.map((r, i) => h('li', { class: 'set wrap' }, h('span', { class: 'grow', style: 'flex-basis:220px;overflow-wrap:anywhere' }, h('b', {}, r.school), h('br'), h('span', { class: 'grey' }, `${r.name}, ${r.email}`)), h('span', { class: 'nw' }, `${t(r.kind === 'trial' ? 'wantTrial' : 'wantOrder')}, ${r.seats}`), h('span', { class: 'grey nw' }, App.UI.ago(r.created_at)),
+      h('div', { class: 'bs2' }, button(t('approve'), () => yes(r), { kind: i ? '' : 'pri', cls: 'small-b', aria: `${t('approve')}: ${r.school}` }), button(t('decline'), () => no(r), { cls: 'small-b', aria: `${t('decline')}: ${r.school}` })))))) : null;
     const rows = list.map(s => { const l = main(s), [k, c] = state(l); return h('tr', {}, h('th', { scope: 'row', class: 'name' }, s.name), h('td', {}, h('b', { class: 'nw' }, t('nOfM', { n: s.used, m: s.seats || (l ? l.seats : 0) }))), h('td', { class: 'nw' }, l ? year(l.ends_on) : ''), h('td', { class: c, style: c ? null : 'font-weight:600' }, t(k, k === 'starts' ? { date: App.UI.short(l.starts_on) } : {})),
       h('td', {}, h('div', { class: 'bs2' }, button(t('edit'), async () => form(s), { cls: 'small-b', aria: `${t('edit')}: ${s.name}` }), button(t('teacherCode'), () => code(s), { cls: 'small-b', aria: `${t('teacherCode')}: ${s.name}` })))); });
     return shell({ area: 'a', page: 'licences', title: t('licences'), main: [inbox, list.length ? h('section', { class: 'block tb', style: 'flex:3 1 620px' }, h('div', { class: 'box', tabindex: '0', role: 'region', 'aria-label': t('schools') }, h('table', { style: 'min-width:660px' }, h('thead', {}, h('tr', {}, ['school', 'students', 'until', 'state'].map((k, i) => h('th', { scope: 'col', class: i ? null : 'name' }, t(k))), h('td', { style: 'border:0;height:auto' }))), h('tbody', {}, rows)))) : null, side] });

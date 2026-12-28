@@ -10,7 +10,7 @@
     const leave = button(t('leave'), async () => { if (await ask({ title: t('leaveTitle', { name: cls.name }), text: t('leaveText'), ok: t('leave'), check: async () => { await App.School.leave(cls.id); return true; } })) await App.begin(); });
     return shell({ area: 's', page: 'profile', title: t('profile'), cls: 'main anim', main: [P.person(cls.name, cls.show_photos), h('div', { class: 'stack' },
       work.length ? h('section', { class: 'block col wide', 'aria-label': t('progress', s) }, h('div', { class: 'nums' }, n(t('nOfM', { n: s.done, m: s.all }), t('tasksDone')), cls.show_points && n(t('nOfM', { n: num(s.points), m: num(s.of) }), t('pointsSmall')), cls.show_grades && s.grade != null && n(num(s.grade), t('average'))), W.bar(s)) : null,
-      rows.length ? section('grow', t('results'), h('div', { class: 'box', style: 'padding-top:14px', tabindex: '0', role: 'region', 'aria-label': t('results') }, table)) : null,
+      rows.length ? section('grow', t('results'), h('div', { class: 'box', style: 'padding-top:16px', tabindex: '0', role: 'region', 'aria-label': t('results') }, table)) : null,
       h('section', { class: 'block two' }, P.language(), P.ways('w2')), P.data(leave))] });
   };
 })();

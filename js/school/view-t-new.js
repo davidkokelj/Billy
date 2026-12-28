@@ -44,9 +44,9 @@
       });
       box.replaceChildren(...[App.blockedLine(blocked),
         h('section', { class: 'block col wide', style: 'flex:1.6 1 560px' }, cells, bind(field(t('name'), { type: 'text', maxlength: 120, value: v.title }), 'title'), bind(field(t('taskText'), { rows: 4, maxlength: 4000, value: v.text }), 'text'), d.teacherHint ? h('p', { class: 'grey' }, d.teacherHint) : null),
-        h('section', { class: 'block col wide', style: 'flex:1 1 340px' }, type.box, h('div', { class: 'fs' }, bind(field(t('dueLabel'), { type: 'date', value: v.due, min: inDays(0), box: 'flex:1.4 1 170px' }), 'due'),
+        h('section', { class: 'block col wide', style: 'flex:1 1 336px' }, type.box, h('div', { class: 'fs' }, bind(field(t('dueLabel'), { type: 'date', value: v.due, min: inDays(0), box: 'flex:1.4 1 170px' }), 'due'),
           test ? bind(field(t('minutesLabel'), { type: 'number', min: 5, max: 240, value: v.minutes, box: 'flex:1 1 110px' }), 'minutes') : bind(field(t('attempts'), { options: [['3', '3'], ['1', '1'], ['x', t('noLimit')]], value: v.attempts, box: 'flex:1 1 110px' }), 'attempts')),
-        h('div', {}, h('div', { style: 'display:flex;justify-content:space-between;align-items:baseline;padding-bottom:6px' }, h('h2', {}, t('checked')), h('span', { class: 'grey', style: 'padding-right:8px' }, t('points'))), h('ul', {}, checks), h('div', { class: 'tot' }, h('span', {}, t('total')), sum)),
+        h('div', {}, h('div', { class: 'hdr' }, h('h2', {}, t('checked')), h('span', { class: 'grey' }, t('points'))), h('ul', {}, checks), h('div', { class: 'tot' }, h('span', {}, t('total')), sum)),
         h('div', { style: 'margin-top:auto' }, button(t('openArm'), tryIt)))].filter(Boolean));
     }
     draw();

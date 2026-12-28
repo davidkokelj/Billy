@@ -11,14 +11,14 @@
   App.Views.signIn = (show, done, text) => {
     const ways = (App.SchoolConfig && App.SchoolConfig.signIn) || [];
     const err = h('p', { class: 'err', role: 'alert' }, text), bad = x => { err.textContent = x; };
-    const way = (kind, label, pic, fn) => { const b = h('button', { type: 'button', class: 'btn way' }, pic, label); b.addEventListener('click', () => busy(b, fn, bad)); return ways.includes(kind) ? b : null; };
+    const way = (kind, label, pic, fn) => { const b = h('button', { type: 'button', class: ways.length > 1 ? 'btn way' : 'btn way pri' }, pic, label); b.addEventListener('click', () => busy(b, fn, bad)); return ways.includes(kind) ? b : null; };
     const leaving = () => { try { sessionStorage.setItem('robodisce.signing', '1'); } catch (e) { /* off */ } };   // so an invite link still works without a question
     const start = () => show(h('div', { class: 'login' }, h('main', { class: 'form' }, h('div', { class: 'f340' }, logo(), h('h1', {}, t('signIn')),
       way('microsoft', t('withMicrosoft'), img('img/school/ms-symbollockup_mssymbol_19.svg', 19), () => { leaving(); return App.School.provider('microsoft'); }),
       way('google', t('withGoogle'), img('img/school/google-g.png', 24), () => { leaving(); return App.School.provider('google'); }),
       way('email', t('withEmail'), h('span', { class: 'wi' }, icon('mail', 22)), mail), ways.length ? null : h('p', {}, t('eNoServer')), err,
       ways.length ? h('button', { type: 'button', class: 'link', onclick: () => App.Views.request(show, start) }, t('forSchools')) : null,
-      h('a', { class: 'link', href: 'privacy.html' }, t('privacy')))), h('div', { class: 'pic' }, clip())));
+      h('a', { class: 'link', href: 'privacy.html' }, t('privacy')))), h('div', { class: 'pic' }, clip(true))));
 
     async function mail() {
       const e = h('p', { class: 'err', role: 'alert' }), m = field(t('email'), { type: 'email', autocomplete: 'email', required: true }), b = button(t('sendCode'), null, { kind: 'pri', type: 'submit' });

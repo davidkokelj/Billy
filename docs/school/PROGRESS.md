@@ -20,7 +20,7 @@
 ## Next (David, 2026-12-28), details in `NEXT.md`
 | Step | State |
 |---|---|
-| 14 Design on every screen: visual hierarchy, 8-point grid, a type scale with few sizes. Full-bleed picture only on the sign-in page. No layered glass, no ambient light | to do |
+| 14 Design on every screen: visual hierarchy, 8-point grid, a type scale with few sizes. Full-bleed picture only on the sign-in page. No layered glass, no ambient light | done, sizes in `DESIGN.md` |
 | 15 Sign-in: the first time a code by e-mail proves the address, then the person sets a password. After that e-mail and password. "Forgotten" sends a code again. The rule "only addresses of a school with a licence" stays | to do |
 | 16 School accounts: "Sign in with Microsoft" leads to the page of the school, for many Slovenian schools the one of Arnes. The button exists, it needs the keys of Microsoft. ArnesAAI directly: later, needs the approval of Arnes | to do |
 | 17 Administrator: own address that is not linked from the public page, a second factor, Cloudflare Access in front, a log of every change of a licence | to do |

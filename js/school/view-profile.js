@@ -25,7 +25,7 @@
   function language() {
     const f = field(t('language'), { options: [['en', 'English'], ['sl', 'Slovenščina']], value: App.lang });
     f.el.addEventListener('change', () => App.UI.busy(f.el, async () => { const v = f.el.value; await S().saveProfile({ locale: v }); App.setLang(v); App.go(); }));
-    return h('div', {}, h('h2', { style: 'padding-bottom:10px' }, f.box.firstChild), f.el, h('div', { class: 'stay' }, h('span', { class: 'grow', style: 'font-weight:500' }, t('stay')), toggle(t('stay'), App.schoolStay(), async v => { App.schoolStay(v); })));
+    return h('div', {}, h('h2', { style: 'padding-bottom:16px' }, f.box.firstChild), f.el, h('div', { class: 'stay' }, h('span', { class: 'grow', style: 'font-weight:500' }, t('stay')), toggle(t('stay'), App.schoolStay(), async v => { App.schoolStay(v); })));
   }
   function ways(cls) {
     const ul = h('ul', { class: 'ways' }), P = { microsoft: ['Microsoft', h('img', { src: 'img/school/ms-symbollockup_mssymbol_19.svg', alt: '', width: 19 })], google: ['Google', h('img', { src: 'img/school/google-g.png', alt: '', width: 24 })], email: [t('email'), icon('mail', 22)] };
@@ -33,7 +33,7 @@
       have.includes(k) ? h('span', { class: 'st', style: 'font-weight:600' }, icon('check'), t('connected')) : button(t('connect'), () => S().connect(k), { cls: 'small-b', aria: `${t('connect')}: ${P[k][0]}` }))))).catch(e => note(App.errText(e)));
     return h('div', { class: cls }, h('h2', {}, t('signInWays')), ul);
   }
-  const data = extra => h('section', { class: 'block col', 'aria-label': t('myData') }, h('h2', {}, t('myData')), h('div', { class: 'acts' }, button(t('download'), async () => App.UI.save('robodisce.json', JSON.stringify(await S().exportMe(), null, 2), 'application/json')), extra, button(t('deleteMe'), remove)), h('a', { class: 'link', href: 'privacy.html' }, t('privacy')));
+  const data = extra => h('section', { class: 'block col', 'aria-label': t('myData') }, h('h2', {}, t('myData')), h('div', { class: 'acts' }, button(t('download'), async () => App.UI.save('robodisce.json', JSON.stringify(await S().exportMe(), null, 2), 'application/json')), extra, button(t('deleteMe'), remove, { kind: 'quiet' })), h('a', { class: 'link', href: 'privacy.html' }, t('privacy')));
   async function remove() {
     const word = t('deleteWord'), w = field(word, { type: 'text', autocomplete: 'off' });
     const ok = await ask({ title: t('deleteTitle'), text: t('deleteText', { word }), ok: t('delete'), fields: [w], check: async () => { if (w.el.value.trim().toUpperCase() !== word) throw fail('eWord', { word }); await S().deleteMe(); return true; } });

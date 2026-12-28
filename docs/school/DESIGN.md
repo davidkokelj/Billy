@@ -53,11 +53,14 @@ David chose the palette "Monochrome + Accent" on 2026-12-28. Black, three greys,
 
 | Use | Size, weight |
 |---|---|
-| Screen title | 32, 700 |
-| Next task | 28, 700 |
-| Block title | 20, 700 |
+| Points, class code | 56, 700 |
+| Next task, numbers of the profile, title of the sign-in | 40, 700 (28 on a phone) |
+| Screen title, the most important block, totals | 28, 700 |
+| Block title, name in a list that waits | 20, 700 or 600 |
 | Text, buttons | 17, 400 to 600 |
-| Bottom menu on the phone | 14 |
+| Bottom menu on the phone, heads of tables | 14 |
+
+These six sizes are the type scale (`--s` to `--3xl` in `css/school.css`). No other size. The sizes in `screens/*.html` are older (David, 2026-12-28).
 
 Line height 1.5 for text and 1.2 for titles. Lines of running text stay under about 75 characters. Sentence case. Nothing under 14.
 
@@ -65,12 +68,17 @@ The simulator keeps its own fonts and its dense layout. It is a working tool, no
 
 ## 3 Layout
 
+- **Hierarchy: one thing per screen is seen first.** Student home: the next task. Tasks: the first one to do. Teacher home: what waits for a review. Students: the totals. Settings: the class code. Licences: open requests. It is the largest and has the black button. What only informs is smaller. What is rarely needed ("Replace code", "Delete my account") is a quiet underlined word.
+- **8-point grid:** spaces and heights are 8, 16, 24, 32, 40, 48, 56 or 64. 4 only inside small parts.
+- **Sign-in: the robot fills the whole window**, the form stands on a plain white block. Up to 900 pixels the picture is above the form. Only here.
+- No glass, no ambient light.
+
 - **Side menu on the left, never tabs at the top.** Icon and word, 208 wide. Student: Home, Tasks. Teacher: Home, Students, Settings. Nothing else goes in there.
 - On a phone the same menu is a bar at the bottom, and the buttons of the page go below the title.
 - **Name at the top right** opens the profile.
 - The page always fills the window. No fixed maximum width. From 1800 pixels everything is 1.25 times larger, so the space becomes readable text and not emptiness.
 - Blocks: white, radius 12, inside 24, gap 24. No block inside another block.
-- Buttons and fields: at least 44 high, normally 48, radius 8. One black button per area.
+- Buttons and fields: 48 high, radius 8. One black button per area.
 - Tables are for real tables. They scroll sideways inside their own box on a phone.
 
 ## 4 Pictures
@@ -83,7 +91,7 @@ Movement explains something or answers a press. There are only these:
 
 | Where | What happens | Time |
 |---|---|---|
-| Sign in and next task | The robot does the job, `img/pick-loop.webp` | loop |
+| Sign in and next task | The robot does the job, `pick-wide.webp` and `pick-loop.webp` in `img/school/` | loop |
 | Check in a task | Ticks appear one after the other, 200 ms each | 120 ms apart |
 | Edit the dashboard | A block opens or closes, the others move over | 200 ms, ease-out in, ease-in out |
 | Progress | The bar grows once when the page opens | 300 ms, ease-out |
@@ -91,7 +99,7 @@ Movement explains something or answers a press. There are only these:
 | Dialog | Fades in and moves up 8 px | 200 ms |
 
 - Only `opacity` and `transform`, except the progress bar.
-- With `prefers-reduced-motion: reduce` nothing moves. The robot clip becomes the still picture `img/pick.jpg`.
+- With `prefers-reduced-motion: reduce` nothing moves. The robot clip becomes a still picture (`pick-wide.jpg`, `pick.jpg`).
 - No counting numbers, confetti, bouncing, or fade-in while scrolling.
 - The clip has a pause button in its corner.
 
