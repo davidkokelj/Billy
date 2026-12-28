@@ -17,7 +17,7 @@
 | 12 Attack, publish, hand over | attack done, list below. Publishing: blocked by David, see step 2 |
 | 13 Accounts only with a licence, free trial, orders (David, 2026-12-28) | done, `PROVIDERS.md` |
 
-## Next (David, 2026-12-28)
+## Next (David, 2026-12-28), details in `NEXT.md`
 | Step | State |
 |---|---|
 | 14 Design on every screen: visual hierarchy, 8-point grid, a type scale with few sizes. Full-bleed picture only on the sign-in page. No layered glass, no ambient light | to do |
