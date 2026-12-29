@@ -170,7 +170,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-size:var(--l);line-
 .on-phone{display:none}
 
 /* school and administrator */
-.tiles{flex:1 1 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,176px),1fr));gap:16px}
+.tiles{flex:1 1 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));gap:16px}
 .main:has(>.tiles){align-content:flex-start}
 .tile{display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}.tile b{font-size:var(--xl);line-height:1.2;font-weight:700}
 .bar{overflow-wrap:anywhere;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 16px 16px}.lic .bar{padding:0;justify-content:space-between}.bar .find{width:auto;flex:0 1 264px}
