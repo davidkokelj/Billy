@@ -14,7 +14,7 @@
 | 9 Six tasks | done, every solution ran to its end in the simulator |
 | 10 Browser round | done: E01 to E16, plus E17 (trial and order) and E18 (shared computers) |
 | 11 Compare and polish | done, list below |
-| 12 Attack, publish, hand over | attack done, list below. Online since 2026-12-28: https://robodisce.armctrl.workers.dev/school.html, E01 to E20 passed there |
+| 12 Attack, publish, hand over | attack done, list below. Online since 2026-12-28: https://robodisce.armctrl.workers.dev, E01 to E24 passed there on 2026-12-29 |
 | 13 Accounts only with a licence, free trial, orders (David, 2026-12-28) | done, `PROVIDERS.md` |
 
 ## Next (David, 2026-12-28), details in `NEXT.md`
@@ -47,6 +47,8 @@ Skipped, because each needs David: Cloudflare Access in front of `admin.html`, s
 | With several teachers in a class each could throw the others out or delete the class | Fixed: only the school admin changes teachers, only the maker or the school admin deletes |
 | The code of the phone counted as long as the session lived | Fixed: 12 hours, and the page signs out after 15 minutes without a touch |
 | The pages could be shown inside another website | Fixed: `frame-ancestors 'none'` |
+| A deleted account that was still signed in got stuck on "Try again" | Fixed: back to the sign-in page |
+| Missing pages answered 500 | Fixed: 404 |
 
 ## Compared with the approved pictures (1440 and 390 pixels)
 | Screen | Result |
