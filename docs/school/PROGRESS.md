@@ -54,7 +54,7 @@
 | Claude can change licences | done without a new key: `npm run licences` |
 | Telling Google about the website | done: Search Console, sitemap handed in on 2026-12-29. Google had not read it yet that day |
 | Tests | GitHub (real database) and E01 to E24 on both live addresses passed, 2026-12-29 |
-| Cloudflare Access | the administrator has an own address, so that Access can lock all of it. David has to set up Zero Trust (Cloudflare asks for a way to pay, also for the free plan), then Workers > robodisce-admin > Settings > workers.dev > Cloudflare Access |
+| Cloudflare Access | Not now (David, 2026-12-29: no payment details). Prepared: the administrator has an own address, so that Access can lock all of it. David has to set up Zero Trust (Cloudflare asks for a way to pay, also for the free plan), then Workers > robodisce-admin > Settings > workers.dev > Cloudflare Access |
 | Sign-in with Microsoft | open: needs an own Microsoft account with a card and a phone number. The school's account would need the school's permission |
 
 
