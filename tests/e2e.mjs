@@ -12,7 +12,7 @@ if (!base) {      // cloud without SITE_URL: this computer serves the pages, the
   server = spawn(process.execPath, [root + 'tools/serve.mjs', ...(cloud ? [] : ['--local'])], { cwd: root, env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r, no) => { server.stdout.once('data', r); server.once('exit', () => no(new Error('The website did not start.'))); }); base = `http://127.0.0.1:${port}`;
 }
-base = base.replace(/\/(school\.html)?$/, '') + '/'; const S = base + 'school.html', ADM = base + 'admin.html', hosts = [new URL(base).origin, new URL(env.API_URL).origin];
+base = base.replace(/\/(school\.html)?$/, '') + '/'; const S = base + 'school.html', ADM = process.env.ADMIN_URL || base + 'admin.html', hosts = [new URL(base).origin, new URL(ADM).origin, new URL(env.API_URL).origin];
 const browser = await chromium.launch(), problems = []; let expected = 0;     // while a refused request is part of the check, the console may name it
 // one person at one computer
 async function person(name, ctx, askServer) {
@@ -173,7 +173,7 @@ try {
   });
   if (cloud) await step('E24', 'the address of the website opens the classroom, the simulator opens only for a task', async () => {
     const V = await person('visitor'), home = new URL('./', S).href; for (const p of ['', 'app.html', 'programming.html', 'workstation.html', 'app.html?task=x']) { await V.goto(home + p); await V.waitForURL(home); await btn(V, 'First time here').waitFor(); assert.equal(await V.title(), 'RoboDisce'); }
-    const r = await fetch(home); assert.match(r.headers.get('content-security-policy') || '', /frame-ancestors 'none'/); assert.match((await fetch(home + 'admin.html')).headers.get('x-robots-tag') || '', /noindex/); assert.equal((await fetch(home + 'nothing-here')).status, 404); await V.context().close();
+    const r = await fetch(home); assert.match(r.headers.get('content-security-policy') || '', /frame-ancestors 'none'/); for (const p of ['admin.html', 'admin', 'js/school/view-a-home.js']) assert.equal((await fetch(home + p)).status, 404); assert.match(await (await fetch(home + 'robots.txt')).text(), /sitemap\.xml/); if (ADM.startsWith('https:')) assert.match((await fetch(ADM)).headers.get('x-robots-tag') || '', /noindex/); assert.equal((await fetch(home + 'nothing-here')).status, 404); await V.context().close();
   });
 } catch (e) { if (!failed) { failed++; console.log('FAIL', e.stack); } } finally {
   const left = []; const tidy = async (what, f) => { try { await f(); } catch (e) { left.push(`${what}: ${e.message}`); } };

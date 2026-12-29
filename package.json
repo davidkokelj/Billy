@@ -12,6 +12,8 @@
     "db": "supabase start && node tools/seed-local.mjs",
     "test:db": "node tests/db.test.mjs",
     "test:accounts": "node tests/accounts.test.mjs",
+    "test:mail": "node tests/mail.test.mjs",
+    "licences": "node tools/licences.mjs",
     "test:schools": "node tests/schools.test.mjs",
     "engine": "node tools/build-engine.mjs",
     "build:web": "node tools/build-web.mjs",

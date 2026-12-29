@@ -8,7 +8,7 @@
   // the same block for the school and for the administrator: o.add(mail, name), o.drop(mail), o.remove(person), o.more(person) = extra button
   App.teachersBlock = (s, o) => {
     const m = field(t('email'), { type: 'email', autocomplete: 'off', maxlength: 200, box: 'flex:1.6 1 200px' }), n = field(t('name'), { type: 'text', autocomplete: 'off', maxlength: 80, box: 'flex:1 1 140px' });
-    const add = async () => { const a = m.el.value.trim().toLowerCase(); if (!MAIL.test(a)) { m.el.focus(); throw fail('eMail'); } await o.add(a, n.el.value.trim()); note(t('teacherAdded', { email: a }), 6000); await App.go(); };
+    const add = async () => { const a = m.el.value.trim().toLowerCase(); if (!MAIL.test(a)) { m.el.focus(); throw fail('eMail'); } await o.add(a, n.el.value.trim()); note(t(App.SchoolConfig.mail ? 'teacherMailed' : 'teacherAdded', { email: a }), 6000); await App.go(); };
     const gone = async x => { if (await ask({ title: t('removeTeacher', { name: x.name }), text: t('teacherGoneText'), ok: t('remove'), check: async () => { await o.remove(x.id); return true; } })) await App.go(); };
     return h('section', { class: 'block col', style: 'flex:1 1 440px', 'aria-label': t('teachers') }, h('h2', {}, t('teachers'), count(s.teachers_used, s.teacher_seats)),
       h('ul', {}, s.teachers.map(x => who(x.name, x.email, x.manages ? h('span', { class: 'role r-m' }, t('schoolAdmin')) : null, o.more && !x.manages ? o.more(x) : null, x.id === S().me.id || (x.manages && !o.more) ? null : button(t('remove'), () => gone(x), { cls: 'small-b', aria: t('removeStudent', { name: x.name }) }))),

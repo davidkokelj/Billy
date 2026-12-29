@@ -61,7 +61,7 @@ say('Supabase project: ready');
 cli('supabase', ['link', '--project-ref', ref], { SUPABASE_DB_PASSWORD: env.SUPABASE_DB_PASSWORD });
 cli('supabase', ['db', 'push', '--remote', '--yes'], { SUPABASE_DB_PASSWORD: env.SUPABASE_DB_PASSWORD }); say('Database: up to date');
 const eng = spawnSync(process.execPath, [root + 'tools/build-engine.mjs'], { encoding: 'utf8' }); if (eng.status) stop(eng.stderr);
-cli('supabase', ['functions', 'deploy', 'check', '--no-verify-jwt', '--use-api', '--remote', '--yes']); say('Checking function: up to date');
+cli('supabase', ['functions', 'deploy', 'check', '--no-verify-jwt', '--use-api', '--remote', '--yes']); cli('supabase', ['functions', 'deploy', 'mail', '--no-verify-jwt', '--use-api', '--remote', '--yes']); say('Functions: up to date');
 const keys = await sb(`/v1/projects/${ref}/api-keys?reveal=true`), key = (t, old) => (keys.find(k => k.type === t && k.api_key) || keys.find(k => k.name === old) || {}).api_key;
 const pub = key('publishable', 'anon'), secret = key('secret', 'service_role'); if (!pub || !secret) stop('Supabase did not return the keys of the project.'); more.push(secret);
 
@@ -74,6 +74,9 @@ const site = env.SITE_URL || `https://${NAME}.${sub}.workers.dev`;
 
 // ---------- 4 sign-in ----------
 const google = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), ms = !!(env.MICROSOFT_CLIENT_ID && env.MICROSOFT_CLIENT_SECRET), mail = !!(env.SMTP_USER && env.SMTP_PASS);
+const adminSite = env.ADMIN_SITE_URL || `https://${NAME}-admin.${sub}.workers.dev`;
+if (mail) { const port = env.SMTP_PORT || '465'; if (port !== '465') say('E-mails of the server need port 465.');      // the same mailbox as for the codes
+  await sb(`/v1/projects/${ref}/secrets`, 'POST', Object.entries({ MAIL_HOST: env.SMTP_HOST || 'smtp.gmail.com', MAIL_PORT: port, MAIL_USER: env.SMTP_USER, MAIL_PASS: env.SMTP_PASS.replace(/ /g, ''), MAIL_FROM: env.SMTP_FROM || env.SMTP_USER, MAIL_SITE: site + '/', MAIL_ADMIN: adminSite + '/' }).map(([name, value]) => ({ name, value }))); }
 const html = readFileSync(root + 'supabase/templates/code.html', 'utf8'), auth = {
   site_url: site + '/school.html', uri_allow_list: [site + '/', site + '/school.html', 'http://127.0.0.1:8765/school.html', 'http://localhost:8765/school.html'].join(','),
   disable_signup: false, external_anonymous_users_enabled: false, security_manual_linking_enabled: true, external_email_enabled: true, mailer_autoconfirm: false,
@@ -100,10 +103,11 @@ if (ready.length) await db('tasks?on_conflict=slug', ready.map((x, i) => ({ slug
 
 // ---------- 6 website ----------
 mkdirSync(root + 'js/school', { recursive: true });
-writeFileSync(root + 'js/school/config.js', `// Made by tools/setup.mjs. Both values are public by design; the database rules protect the data.\n'use strict';\nwindow.App = window.App || {};\nApp.SchoolConfig = ${JSON.stringify({ url, key: pub, signIn: ways }, null, 2)};\n`);
+writeFileSync(root + 'js/school/config.js', `// Made by tools/setup.mjs. Both values are public by design; the database rules protect the data.\n'use strict';\nwindow.App = window.App || {};\nApp.SchoolConfig = ${JSON.stringify({ url, key: pub, signIn: ways, site: site + '/', mail }, null, 2)};\n`);
 const bw = spawnSync(process.execPath, [root + 'tools/build-web.mjs'], { encoding: 'utf8' }); if (bw.status) stop(bw.stderr);
 writeFileSync(root + 'wrangler.jsonc', JSON.stringify({ $schema: 'node_modules/wrangler/config-schema.json', name: NAME, main: 'server/worker.mjs', compatibility_date: '2026-12-01', workers_dev: true, assets: { directory: './dist-web' }, triggers: { crons: ['17 4 * * *'] }, vars: { SUPABASE_URL: url, SUPABASE_KEY: pub } }, null, 2) + '\n');
-cli('wrangler', ['deploy']); say('Website: ' + site);
+writeFileSync(root + 'wrangler.admin.jsonc', JSON.stringify({ $schema: 'node_modules/wrangler/config-schema.json', name: NAME + '-admin', compatibility_date: '2026-12-01', workers_dev: true, assets: { directory: './dist-admin' } }, null, 2) + '\n');
+cli('wrangler', ['deploy', '--config', 'wrangler.admin.jsonc']); cli('wrangler', ['deploy', '--config', 'wrangler.jsonc']); say('Website: ' + site);
 
 // ---------- 7 does it really work? ----------
 const probe = process.env.TEST_PROBE_URL || site; let up = false;
@@ -116,4 +120,4 @@ if (!mail) say('\nNo SMTP_USER / SMTP_PASS: Supabase now sends codes only to mem
 if (!google) say(`\nTo add Google later: redirect address ${url}/auth/v1/callback, then put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET into .env.setup and run this again.`);
 if (!ms) say(`To add Microsoft later: the same redirect address, then MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET.`);
 if (![up, ping, closed, fn].every(Boolean)) stop('Something does not answer yet. Run "npm run setup" again in a minute.');
-say(`\nReady: ${site}/school.html   Administrator: ${site}/admin.html, ${env.ADMIN_EMAIL}`);
+say(`\nReady: ${site}/   Administrator: ${adminSite}/, ${env.ADMIN_EMAIL}`);

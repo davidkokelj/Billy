@@ -4,6 +4,7 @@ dist/
 .env*
 !.env.setup.example
 dist-web/
+dist-admin/
 backups/
 .wrangler/
 supabase/.temp/

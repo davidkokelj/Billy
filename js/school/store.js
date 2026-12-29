@@ -29,7 +29,9 @@
     onSignOut: fn => db().auth.onAuthStateChange(e => { if (e === 'SIGNED_OUT' && me) { me = null; fn(); } }),
     start: async () => { const r = await rpc('start_session').catch(async e => { if (/Sign in first/.test(e.message)) { await S.signOut(); e.refused = e.gone = true; } throw e; });      // the account was deleted, this browser still had its sign-in
       if (r.refused) { await S.signOut(); throw Object.assign(new Error(r.refused), { refused: true }); } me = r; return me; },
-    request: v => rpc('send_request', v), licence: () => rpc('my_licence'),
+    // the server sends what waits; the change itself is already saved, so an error here stops nothing
+    post: () => { const c = App.SchoolConfig; if (c.mail) fetch(c.url + '/functions/v1/mail', { method: 'POST', headers: { apikey: c.key } }).catch(() => {}); },
+    request: async v => { await rpc('send_request', v); S.post(); }, licence: () => rpc('my_licence'),
     // ends the session here only; other computers stay signed in
     // "Stay signed in" belongs to one person, so it ends here too
     signOut: async () => { me = null; await db().auth.signOut({ scope: 'local' }).catch(() => {}); App.schoolStay(false); },
@@ -77,13 +79,13 @@
     openTask: assignment => rpc('open_assignment', { assignment }), editTask: v => rpc('edit_assignment', v), deleteTask: id => run(() => db().from('assignments').delete().eq('id', id)),
     handedIn: async id => (await run(() => db().from('submissions').select('id').eq('assignment_id', id).limit(1))).length > 0, testStarted: async id => (await run(() => db().from('test_starts').select('student_id').eq('assignment_id', id).limit(1))).length > 0,
     // ---------- the teacher who manages the school ----------
-    schoolPeople: () => rpc('school_people'), addTeacher: (mail, person) => rpc('school_add_teacher', { mail, person }), dropInvite: mail => rpc('school_drop_invite', { mail }), removeColleague: teacher => rpc('school_remove_teacher', { teacher }),
+    schoolPeople: () => rpc('school_people'), addTeacher: async (mail, person) => { await rpc('school_add_teacher', { mail, person }); S.post(); }, dropInvite: mail => rpc('school_drop_invite', { mail }), removeColleague: teacher => rpc('school_remove_teacher', { teacher }),
     removeAccountHere: person => rpc('school_remove_student', { person }), unblock: mail => rpc('school_unblock', { mail }), classTeacher: (c, teacher, teaches) => rpc('school_class_teacher', { class: c, teacher, teaches }),
     // ---------- administrator ----------
     schools: () => rpc('admin_overview'), history: () => rpc('admin_history'), saveSchool: (school_name, school) => rpc('admin_save_school', { school_name, school: school || null }), saveLicence: v => rpc('admin_save_licence', v),
     deleteSchool: school => rpc('admin_delete_school', { school }), deleteLicence: licence => rpc('admin_delete_licence', { licence }), addFile: v => rpc('admin_add_file', v), file: file => rpc('admin_file', { file }), deleteFile: file => rpc('admin_delete_file', { file }),
-    adminAddTeacher: (school, mail, person) => rpc('admin_add_teacher', { school, mail, person }), adminDropInvite: mail => rpc('admin_drop_invite', { mail }), setLead: teacher => rpc('admin_set_lead', { teacher }), removeTeacher: teacher => rpc('admin_remove_teacher', { teacher }),
-    requests: () => rpc('admin_requests'), approve: v => rpc('admin_approve', v), decline: request => rpc('admin_decline', { request }), saveDomains: (school, list) => rpc('admin_save_domains', { school, list }), removeAccount: person => rpc('admin_remove_account', { person }),
+    adminAddTeacher: async (school, mail, person) => { await rpc('admin_add_teacher', { school, mail, person }); S.post(); }, mails: () => rpc('admin_mails'), adminDropInvite: mail => rpc('admin_drop_invite', { mail }), setLead: teacher => rpc('admin_set_lead', { teacher }), removeTeacher: teacher => rpc('admin_remove_teacher', { teacher }),
+    requests: () => rpc('admin_requests'), approve: async v => { const r = await rpc('admin_approve', v); S.post(); return r; }, decline: request => rpc('admin_decline', { request }), saveDomains: (school, list) => rpc('admin_save_domains', { school, list }), removeAccount: person => rpc('admin_remove_account', { person }),
 
     // ---------- what this browser keeps of a person ----------
     unsent: () => { const u = me && me.id.slice(0, 8); return !!u && Object.keys(localStorage).some(k => k.includes('-u-' + u) && k.endsWith('.dirty')); },
