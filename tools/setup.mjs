@@ -75,7 +75,7 @@ const site = env.SITE_URL || `https://${NAME}.${sub}.workers.dev`;
 // ---------- 4 sign-in ----------
 const google = !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), ms = !!(env.MICROSOFT_CLIENT_ID && env.MICROSOFT_CLIENT_SECRET), mail = !!(env.SMTP_USER && env.SMTP_PASS);
 const html = readFileSync(root + 'supabase/templates/code.html', 'utf8'), auth = {
-  site_url: site + '/school.html', uri_allow_list: [site + '/school.html', 'http://127.0.0.1:8765/school.html', 'http://localhost:8765/school.html'].join(','),
+  site_url: site + '/school.html', uri_allow_list: [site + '/', site + '/school.html', 'http://127.0.0.1:8765/school.html', 'http://localhost:8765/school.html'].join(','),
   disable_signup: false, external_anonymous_users_enabled: false, security_manual_linking_enabled: true, external_email_enabled: true, mailer_autoconfirm: false,
   mfa_totp_enroll_enabled: true, mfa_totp_verify_enabled: true,   // the second step of the administrator
   password_min_length: 10, security_update_password_require_reauthentication: true, mailer_notifications_password_changed_enabled: true,   // sign-in with a password (js/school/view-sign-in.js)

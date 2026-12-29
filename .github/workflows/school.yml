@@ -20,6 +20,7 @@ jobs:
       - run: npm run engine && npm run db
       - run: npm run test:db
       - run: npm run test:accounts
+      - run: npm run test:schools
       - run: npm run backup -- --local
       - run: npm run verify
         if: ${{ hashFiles('tests/e2e.mjs') != '' }}

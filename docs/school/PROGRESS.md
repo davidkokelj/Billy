@@ -25,6 +25,29 @@
 | 16 School accounts: "Sign in with Microsoft" leads to the page of the school, for many Slovenian schools the one of Arnes. The button exists, it needs the keys of Microsoft. ArnesAAI directly: later, needs the approval of Arnes | to do |
 | 17 Administrator: own address that is not linked from the public page, a second factor, Cloudflare Access in front, a log of every change of a licence | done: own page `admin.html`, phone code, history (test E20, `SIGN-IN.md`). To do: Cloudflare Access, when the website is online |
 
+## 18 The list of David, 2026-12-28 (voice)
+| Wish | State |
+|---|---|
+| A school admin: adds teachers, also several in one class, removes accounts | done, `#/t/school` |
+| Places for teachers and students | done |
+| Several endings for one school, nobody joins a class of another school | done, `@*.school.si` |
+| No existing account becomes a teacher with a code | done: teachers are added by e-mail |
+| Open and edit a given task | done, `#/t/task` |
+| Dashboard, price, payment, invoice file | done |
+| Label next to the logo, larger text, more movement, no 0 in an empty points field | done |
+| The website opens with RoboDisce, without ArmCtrl | done. GitHub Pages is unchanged |
+| Safety check | done, below |
+
+Skipped, because each needs David: Cloudflare Access in front of `admin.html`, sign-in with Microsoft, an access key so that Claude can change licences, e-mails sent by the server itself, telling Google about the website.
+
+**Safety check, 2026-12-29.** Read again: all new rules of the database. Tested: students, teachers, other schools and visitors call every new function (`tests/schools.test.mjs`).
+| Found | Now |
+|---|---|
+| A student could send an order with the own address and became a teacher when David approved it | Fixed: an order adds a teacher only in a school without one, and never an existing account |
+| With several teachers in a class each could throw the others out or delete the class | Fixed: only the school admin changes teachers, only the maker or the school admin deletes |
+| The code of the phone counted as long as the session lived | Fixed: 12 hours, and the page signs out after 15 minutes without a touch |
+| The pages could be shown inside another website | Fixed: `frame-ancestors 'none'` |
+
 ## Compared with the approved pictures (1440 and 390 pixels)
 | Screen | Result |
 |---|---|

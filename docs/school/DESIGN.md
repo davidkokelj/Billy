@@ -57,8 +57,8 @@ David chose the palette "Monochrome + Accent" on 2026-12-28. Black, three greys,
 | Next task, numbers of the profile, title of the sign-in | 40, 700 (28 on a phone) |
 | Screen title, the most important block, totals | 28, 700 |
 | Block title, name in a list that waits | 20, 700 or 600 |
-| Text, buttons | 17, 400 to 600 |
-| Bottom menu on the phone, heads of tables | 14 |
+| Text, buttons | 18, 400 to 600 |
+| Bottom menu on the phone, heads of tables | 15 |
 
 These six sizes are the type scale (`--s` to `--3xl` in `css/school.css`). No other size. The sizes in `screens/*.html` are older (David, 2026-12-28).
 
@@ -85,6 +85,8 @@ The simulator keeps its own fonts and its dense layout. It is a working tool, no
 
 Always real pictures from the simulator, drawn by the simulator. No stock photos, no invented robots. Each task shows its own cell.
 
+**Label next to the logo:** 32 high, bold 15. Student `#F9DDE0`, teacher `#D6E4F2`, school admin `#D8EAD6`, administrator black with white letters. Text sizes since 2026-12-29: 15, 18, 20, 28 and the two big ones, for easier reading.
+
 ## 5 Movement
 
 Movement explains something or answers a press. There are only these:
@@ -97,6 +99,8 @@ Movement explains something or answers a press. There are only these:
 | Progress | The bar grows once when the page opens | 300 ms, ease-out |
 | Buttons and switches | Pressed state | 100 ms |
 | Dialog | Fades in and moves up 8 px | 200 ms |
+| New page | The blocks come up one after the other, 50 ms apart, the title comes from the left | 320 ms |
+| Icons, pictures | Move or grow a little under the mouse | 180 ms |
 
 - Only `opacity` and `transform`, except the progress bar.
 - With `prefers-reduced-motion: reduce` nothing moves. The robot clip becomes a still picture (`pick-wide.jpg`, `pick.jpg`).

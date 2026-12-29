@@ -1,6 +1,6 @@
 # Sign-in, and how it puts students into the right class
 
-**Status:** the server part is ready (`start_session`, `join_class`, `add_emails`, `become_teacher`) and `npm run setup` configures the providers. Beta: e-mail and password, Google when its keys are there. Microsoft needs an Azure account with a credit card, or the help of the school's IT. ArnesAAI last.
+**Status:** the server part is ready (`start_session`, `join_class`, `add_emails`) and `npm run setup` configures the providers. Beta: e-mail and password, Google when its keys are there. Microsoft needs an Azure account with a credit card, or the help of the school's IT. ArnesAAI last.
 
 **Who can sign in:** only addresses of a school with a valid licence and a free place (`PROVIDERS.md`). Google and Microsoft make no exception: a private Gmail account is refused.
 
@@ -10,6 +10,10 @@
 - A password that a stranger set for an address is thrown away when the owner confirms the address (`20261228210000_password.sql`).
 - A new password ends the other sessions of the person.
 - Many wrong passwords: Supabase limits them for each internet address, not for each account. A limit for each account needs a paid Supabase plan (hook "password verification attempt").
+
+**Teachers (David, 2026-12-28):** the school admin or David types the e-mail address. The person signs in with "First time here", gets the code, chooses a password and is a teacher.
+
+**The website opens with the classroom** (`/`). The simulator opens there only for a task (`js/school/only-tasks.js`). ArmCtrl without an account stays on GitHub Pages and as the Windows program.
 
 ## 1 The idea in one picture
 

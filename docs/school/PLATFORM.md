@@ -104,11 +104,24 @@ Also the real ArmCtrl. The handed-in program is loaded and can be run. Points st
 ![Teacher profile](img/TeacherProfile.png)
 Opened with the name at the top right: photo, language, ways to sign in, sign out. **Licence** shows the last day and the places, with **Order licences**.
 
+### 12a A given task (`#/t/task/<id>`)
+Opened from the list on Home. Name, text, last day and attempts can be changed any time. Points only until somebody has handed in, the minutes of a test only until somebody has started. The teacher's own words count for both languages. An empty field for points stays empty.
+
+### 12b School (`#/t/school`), only for the school admin
+The first teacher of a school is its **school admin**. This person adds teachers by e-mail (only addresses of the school, as many as the licence has), removes them, chooses who teaches which class (several teachers in one class), and deletes accounts that should not be there. A deleted address can't come back before **Allow again**. When a teacher is removed, the classes go on with another teacher of the school.
+
 ## Administrator
 
-### 13 Licences (`screens/AdminLicences.html`)
-![Licences](img/AdminLicences.png)
-Only for David (`ADMIN_EMAIL`), on an own page: `admin.html`. No other page links to it. After the sign-in it asks for a code from an app on the phone. **History** shows who changed which licence, when, from what to what. Add a school, seats, end date, switch a licence on or off, make a teacher code, remove a teacher (Edit shows the teachers of the school). Also here: the e-mail addresses of the school, requests for a trial or licences with **Approve** and **Decline**, and accounts that are in no class. How a licence works: `PROVIDERS.md`. The name at the top right opens the same profile screen as for a teacher.
+Only for David (`ADMIN_EMAIL`), on an own page: `admin.html`. No other page links to it. After the sign-in it asks for a code from an app on the phone, again after 12 hours. After 15 minutes without a touch the page signs out.
+
+- **Dashboard** (`#/a/home`): schools, students, teachers, classes, programs of the last 30 days, money paid this year and not paid. Requests with **Approve** and **Decline**. "Needs attention": licences that end within 30 days or have ended, full schools, unpaid licences, schools without a teacher.
+- **Licences** (`#/a/licences`): all schools with search and filter, **New school**, **Download list** (for Excel).
+- **One school** (`#/a/school/<id>`): addresses; licences with places for students and teachers, days, price, day of payment, invoice number and files (PDF, JPG, PNG up to 3 MB); **Renew** makes the next year; **Write a reminder** opens a finished e-mail; teachers, and who is the school admin; accounts without a class.
+- **History** (`#/a/history`): who changed what, when, from what to what.
+
+How a licence works: `PROVIDERS.md`. The first picture was `screens/AdminLicences.html`; David asked for the dashboard on 2026-12-28.
+
+**Next to the logo** a small label says who is signed in: Student (pink), Teacher (blue), School admin (green), Administrator (black).
 
 ## Tests
 A test is a task with a time limit, one attempt and no Check button. The server starts and stops the time. It is not an exam with supervision: nobody sees what else is open on the computer. Say this to teachers.
@@ -119,6 +132,8 @@ A test is a task with a time limit, one attempt and no Check button. The server 
 |---|---|
 | Wrong class code | There is no class with this code. Ask your teacher. |
 | Address of no school | Your school does not use RoboDisce yet. Use your school e-mail or ask your teacher. |
+| Class of another school | This class is from another school. Use your e-mail address of that school. |
+| Account removed by the school | Your school removed this account. Ask your teacher. |
 | No free place | All places of your school are taken. Ask your teacher. |
 | Wrong e-mail code | This code is wrong or too old. Send a new one. |
 | No attempts left | You have used all 3 attempts. Ask your teacher. |

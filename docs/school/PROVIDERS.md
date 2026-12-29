@@ -49,15 +49,22 @@ An account belongs to a school. The school has a licence. No keys, nothing to in
 | `starts_on`, `ends_on` | Both days included |
 | `active` | The switch: on after the invoice is paid |
 | `note` | Invoice number |
+| `teachers` | Places for teachers, empty = no limit |
+| `price`, `paid_on` | The agreed price and the day it was paid, typed by David |
+| table `licence_files` | The invoice as a file, up to 10 for each licence |
 
 **The way of a licence**
 1. On the sign-in page a teacher opens **For schools: trial and licences** and sends the form. This needs no account and gives no rights.
-2. David sees it on the screen Licences (`#/a/licences`) and presses **Approve**. Places and the last day can be changed there. This makes the school, its address, the licence and the teacher in one step. **Write e-mail** opens a finished message in David's mail program.
+2. David sees it on the Dashboard (`#/a/home`) and presses **Approve**. Places and the last day can be changed there. This makes the school, its address, the licence and the teacher in one step. **Write e-mail** opens a finished message in David's mail program.
 3. The teacher signs in and creates a class. No code is needed.
 4. Students sign in with their school e-mail until the places are used.
 5. The teacher orders with **Order licences** on the profile. **Approve** turns the trial into a licence. Classes, accounts and points stay.
 
-Without the form: David adds the school with its addresses, and gives each teacher a **Teacher code**.
+Without the form: David presses **New school** and types the name, the addresses, the licence and the e-mail of the first teacher. That teacher signs in with "First time here" and is the school admin, who adds the others. There are no teacher codes any more: a code made a teacher out of any account that had it.
+
+**Several addresses:** `@school.si` is exactly this ending. `@*.school.si` also takes `@sts.school.si`, `@sg.school.si` and so on. Endings that many schools share (`*.arnes.si`, `*.co.uk`) are refused. A class takes only students with an address of its school.
+
+An order adds a teacher only when the school has none yet. Otherwise anybody could order and become a teacher.
 
 **Free trial:** 30 days, 15 students, 1 class, once per school, only with a school address. Everything else works, tests too, because a teacher should see the whole product with a real group. After the last day everything can be read, but there are no new tasks, classes or accounts. The start values are in `js/school/view-sign-in.js` (`TRIAL`).
 

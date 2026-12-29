@@ -10,7 +10,7 @@
   App.pickClass = (area, id) => ss.set('robodisce.class.' + area, id);
   const mine = area => S.me.classes.filter(c => c.role === (area === 't' ? 'teacher' : 'student')), pick = area => { const l = mine(area), id = ss.get('robodisce.class.' + area); return l.find(c => c.id === id) || l[0] || null; };
   const teacher = () => S.me.role === 'teacher' || mine('t').length > 0;
-  const homeArea = () => (App.adminPage ? 'a' : teacher() ? 't' : 's'), HOME = { a: '#/a/licences', t: '#/t/home', s: '#/s/home' };
+  const homeArea = () => (App.adminPage ? 'a' : teacher() ? 't' : 's'), HOME = { a: '#/a/home', t: '#/t/home', s: '#/s/home' };
   const may = area => (area === 'a' || App.adminPage ? area === 'a' && App.adminPage && S.me.role === 'admin' : area === 't' ? teacher() || S.me.role === 'admin' : area === 's' ? mine('s').length > 0 : false);
 
   function problem(e, again) { console.warn(e); show(App.mini(h('p', { role: 'alert' }, App.errText(e)), UI.button(t('again'), again, { kind: 'pri' }))); }
@@ -18,14 +18,14 @@
   // draws the page of the address
   App.go = async () => {
     if (!ready) return; const my = ++run;
-    const m = /^#\/([sta])\/([a-z]+)$/.exec(location.hash), area = m && m[1], page = m && m[2], home = HOME[homeArea()];
-    if (!m || !may(area) || !V[`${area}/${page}`]) { if (location.hash !== home) { location.replace(home); return; } }
+    const m = /^#\/([sta])\/([a-z]+)(?:\/([0-9a-f-]{36}))?$/.exec(location.hash), area = m && m[1], page = m && m[2], id = m && m[3], home = HOME[homeArea()];
+    if (!m || !may(area) || !V[`${area}/${page}`] || (area === 't' && page === 'school' && !S.me.manages) || (['t/task', 'a/school'].includes(`${area}/${page}`) && !id)) { if (location.hash !== home) { location.replace(home); return; } }
     const a = m ? area : homeArea(), cls = a === 'a' ? null : pick(a);
     if (a === 's' && !cls) { join(); return; }
-    if (a === 't' && !cls && page !== 'profile' && page !== 'settings') { V.firstClass(show, createClass); return; }
+    if (a === 't' && !cls && !['profile', 'settings', 'school'].includes(page)) { V.firstClass(show, createClass); return; }
     try {
-      const el = await V[`${a}/${page}`]({ cls }); if (my !== run) return;
-      const before = root.firstChild && root.dataset.page; show(el); root.dataset.page = `${a}/${page}`; const title = root.querySelector('h1'); document.title = `${title ? (title.querySelector('option:checked') || title).textContent : ''} – RoboDisce`;
+      const el = await V[`${a}/${page}`]({ cls, id }); if (my !== run) return;
+      const before = root.firstChild && root.dataset.page; if (before !== `${a}/${page}`) { root.classList.add('enter'); setTimeout(() => root.classList.remove('enter'), 700); } show(el); root.dataset.page = `${a}/${page}`; const title = root.querySelector('h1'); document.title = `${title ? (title.querySelector('option:checked') || title).textContent : ''} – RoboDisce`;
       if (before && before !== root.dataset.page && title) title.focus({ preventScroll: true });
     } catch (e) { if (my === run) problem(e, App.go); }
   };
@@ -34,11 +34,9 @@
   // what is shown after a class or role has changed
   App.refresh = async () => { await S.start(); };
 
-  // a code of the teacher (T-…) or of a class
+  // the code of a class
   async function use(code) {
-    const c = code.trim().toUpperCase().replace(/\s+/g, '');
-    if (c.startsWith('T-')) await S.teacherCode(c); else { const r = await S.join(c); App.pickClass('s', r.class_id); }
-    await App.begin(c.startsWith('T-') ? 't' : 's');
+    const r = await S.join(code.trim().toUpperCase().replace(/\s+/g, '')); App.pickClass('s', r.class_id); await App.begin('s');
   }
   const join = text => V.join(show, use, text);
 
@@ -59,7 +57,7 @@
       // somebody who was already signed in only clicked a link: ask first, then act
       if (code && !fresh && !(await new Promise(done => V.confirmCode(show, code, done)))) { ss.set(CODE, null); code = null; }
       if (code) {
-        try { if (code.startsWith('T-')) await S.teacherCode(code); else App.pickClass('s', (await S.join(code)).class_id); area = code.startsWith('T-') ? 't' : 's'; ss.set(CODE, null); await S.start(); }
+        try { App.pickClass('s', (await S.join(code)).class_id); area = 's'; ss.set(CODE, null); await S.start(); }
         catch (e) { if (App.errKey(e) === 'eNet') throw e; ss.set(CODE, null); bad = App.errText(e); }
       }
       if (S.me.invites.length && !App.adminPage) { V.invite(show, S.me.invites[0], () => App.begin('s')); return; }
@@ -68,13 +66,16 @@
       ready = true;
       const h0 = location.hash; if (area && may(area) && !(h0.startsWith(`#/${area}/`))) location.replace(HOME[area]);
       await App.go();
-    } catch (e) { if (e.refused) signIn(App.errText(e)); else problem(e, () => App.begin(area, fresh)); }
+    } catch (e) { if (e.refused) signIn(e.gone ? '' : App.errText(e)); else problem(e, () => App.begin(area, fresh)); }
   };
   function signIn(bad) { root.removeAttribute('data-page'); document.title = 'RoboDisce'; UI.myPhoto = null; V.signIn(show, code => { ss.set(NEW, code ? '1' : null); return App.begin(null, true); }, bad); }
 
   // sign out: nothing of this person stays in the browser, but unsent work is not thrown away silently
   App.leaveBrowser = async () => { const id = S.me && S.me.id; ready = false; await S.signOut(); if (id) await S.forget(id); history.replaceState(null, '', location.pathname); signIn(); };
   App.signOut = async () => { if (S.unsent() && !(await UI.ask({ title: t('unsentTitle'), text: t('unsentText'), ok: t('signOutAnyway') }))) return; await App.leaveBrowser(); };
+
+  // the page of the administrator closes itself after 15 minutes without a touch
+  if (App.adminPage) { let last = Date.now(); for (const k of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(k, () => { last = Date.now(); }, { passive: true }); setInterval(() => { if (S.me && Date.now() - last > 9e5) { last = Date.now(); document.querySelectorAll('dialog').forEach(d => d.close()); App.leaveBrowser(); } }, 15000); }
 
   const q = new URLSearchParams(location.search), code = (q.get('join') || '').trim().toUpperCase();
   if (q.has('join')) { if (/^[A-Z0-9-]{3,14}$/.test(code)) ss.set(CODE, code); q.delete('join'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }

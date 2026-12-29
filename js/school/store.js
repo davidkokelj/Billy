@@ -20,19 +20,20 @@
     // the same password again is fine
     setPassword: async password => { try { await run(() => db().auth.updateUser({ password })); } catch (e) { if (e.code !== 'same_password') throw e; } if (me) me.password = true; },
     // the second step: a code from an app on the phone. state: 'new' no phone yet, 'code' the code is missing, 'ok'
-    second: async () => { const f = (await run(() => db().auth.mfa.listFactors())).totp, l = await run(() => db().auth.mfa.getAuthenticatorAssuranceLevel()); return { id: f[0] && f[0].id, state: !f.length ? 'new' : l.currentLevel === 'aal2' ? 'ok' : 'code' }; },
+    second: async () => { const f = (await run(() => db().auth.mfa.listFactors())).totp, l = await run(() => db().auth.mfa.getAuthenticatorAssuranceLevel()); return { id: f[0] && f[0].id, state: !f.length ? 'new' : l.currentLevel === 'aal2' && (l.currentAuthenticationMethods || []).some(m => m.method === 'totp' && m.timestamp > Date.now() / 1000 - 43000) ? 'ok' : 'code' }; },      // the code counts for 12 hours, the database says the same
     newPhone: async () => { for (const f of (await run(() => db().auth.mfa.listFactors())).all) if (f.status !== 'verified') await run(() => db().auth.mfa.unenroll({ factorId: f.id })); return run(() => db().auth.mfa.enroll({ factorType: 'totp', issuer: 'RoboDisce', friendlyName: 'phone' })); },
     phoneCode: (factorId, code) => run(() => db().auth.mfa.challengeAndVerify({ factorId, code })),
     provider: kind => run(() => db().auth.signInWithOAuth({ provider: PROVIDER[kind], options: { redirectTo: back(), scopes: 'email' } })),
     connect: kind => run(() => db().auth.linkIdentity({ provider: PROVIDER[kind], options: { redirectTo: back(), scopes: 'email' } })),
     ways: async () => { const r = await run(() => db().auth.getUserIdentities()); return r.identities.map(i => (i.provider === 'azure' ? 'microsoft' : i.provider)); },
     onSignOut: fn => db().auth.onAuthStateChange(e => { if (e === 'SIGNED_OUT' && me) { me = null; fn(); } }),
-    start: async () => { const r = await rpc('start_session'); if (r.refused) { await S.signOut(); throw Object.assign(new Error(r.refused), { refused: true }); } me = r; return me; },
+    start: async () => { const r = await rpc('start_session').catch(async e => { if (/Sign in first/.test(e.message)) { await S.signOut(); e.refused = e.gone = true; } throw e; });      // the account was deleted, this browser still had its sign-in
+      if (r.refused) { await S.signOut(); throw Object.assign(new Error(r.refused), { refused: true }); } me = r; return me; },
     request: v => rpc('send_request', v), licence: () => rpc('my_licence'),
     // ends the session here only; other computers stay signed in
     // "Stay signed in" belongs to one person, so it ends here too
     signOut: async () => { me = null; await db().auth.signOut({ scope: 'local' }).catch(() => {}); App.schoolStay(false); },
-    join: code => answer('join_class', { code }), teacherCode: code => answer('become_teacher', { code }), invite: (c, accept) => answer('answer_invite', { class: c, accept }),
+    join: code => answer('join_class', { code }), invite: (c, accept) => answer('answer_invite', { class: c, accept }),
     // ---------- student ----------
     work: c => rpc('my_work', { class: c }),
     setHidden: (c, blocks) => rpc('set_hidden', { class: c, blocks }),
@@ -72,9 +73,16 @@
     readyTasks: (full = true) => run(() => db().from('tasks').select(full ? 'id, slug, title, definition' : 'id, slug').is('owner', null).order('position')),
     saveTask: async (title, definition) => (await run(() => db().from('tasks').insert({ title, definition }).select('id')))[0].id,
     assign: v => rpc('assign', v),
+    // a task the class already has
+    openTask: assignment => rpc('open_assignment', { assignment }), editTask: v => rpc('edit_assignment', v), deleteTask: id => run(() => db().from('assignments').delete().eq('id', id)),
+    handedIn: async id => (await run(() => db().from('submissions').select('id').eq('assignment_id', id).limit(1))).length > 0, testStarted: async id => (await run(() => db().from('test_starts').select('student_id').eq('assignment_id', id).limit(1))).length > 0,
+    // ---------- the teacher who manages the school ----------
+    schoolPeople: () => rpc('school_people'), addTeacher: (mail, person) => rpc('school_add_teacher', { mail, person }), dropInvite: mail => rpc('school_drop_invite', { mail }), removeColleague: teacher => rpc('school_remove_teacher', { teacher }),
+    removeAccountHere: person => rpc('school_remove_student', { person }), unblock: mail => rpc('school_unblock', { mail }), classTeacher: (c, teacher, teaches) => rpc('school_class_teacher', { class: c, teacher, teaches }),
     // ---------- administrator ----------
     schools: () => rpc('admin_overview'), history: () => rpc('admin_history'), saveSchool: (school_name, school) => rpc('admin_save_school', { school_name, school: school || null }), saveLicence: v => rpc('admin_save_licence', v),
-    newTeacherCode: school => rpc('admin_teacher_code', { school, uses: 1 }), removeTeacher: teacher => rpc('admin_remove_teacher', { teacher }),
+    deleteSchool: school => rpc('admin_delete_school', { school }), deleteLicence: licence => rpc('admin_delete_licence', { licence }), addFile: v => rpc('admin_add_file', v), file: file => rpc('admin_file', { file }), deleteFile: file => rpc('admin_delete_file', { file }),
+    adminAddTeacher: (school, mail, person) => rpc('admin_add_teacher', { school, mail, person }), adminDropInvite: mail => rpc('admin_drop_invite', { mail }), setLead: teacher => rpc('admin_set_lead', { teacher }), removeTeacher: teacher => rpc('admin_remove_teacher', { teacher }),
     requests: () => rpc('admin_requests'), approve: v => rpc('admin_approve', v), decline: request => rpc('admin_decline', { request }), saveDomains: (school, list) => rpc('admin_save_domains', { school, list }), removeAccount: person => rpc('admin_remove_account', { person }),
 
     // ---------- what this browser keeps of a person ----------

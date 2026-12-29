@@ -85,6 +85,7 @@ Still to do with the server:
 - An assignment keeps a copy of the task. Later changes don't touch a running task.
 - Seats, licences, roles, attempts and times are decided in functions, never in the browser.
 - A wrong class code is counted: 10 tries in 10 minutes.
+- `20261229000000_schools.sql`: school admin (`profiles.manages`, `lead_school()`), `school_*` functions, places for teachers, `edit_assignment`. `admin_teacher_code` and `become_teacher` stay in the database because `tests/db.test.mjs` uses them. Only the administrator can make such a code, the website neither makes nor takes one, and all old codes are switched off.
 - The administrator needs the second step: `is_admin()` is false as long as a phone is set up and its code was not typed in this session. The table `admin_log` is written by triggers; nobody can change or delete a line, the website can't even read it except through `admin_history()`.
 - An address counts for the e-mail list and the administrator only when it is confirmed. From Microsoft only with the claim `xms_edov`.
 - An invitation by e-mail must be accepted. A student can leave a class.
