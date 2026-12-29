@@ -55,12 +55,16 @@ An account belongs to a school. The school has a licence. No keys, nothing to in
 
 **The way of a licence**
 1. On the sign-in page a teacher opens **For schools: trial and licences** and sends the form. This needs no account and gives no rights.
-2. David sees it on the Dashboard (`#/a/home`) and presses **Approve**. Places and the last day can be changed there. This makes the school, its address, the licence and the teacher in one step. **Write e-mail** opens a finished message in David's mail program.
+2. David sees it on the Dashboard (`#/a/home`) and presses **Approve**. Places and the last day can be changed there. This makes the school, its address, the licence and the teacher in one step. The server sends the e-mail by itself.
 3. The teacher signs in and creates a class. No code is needed.
 4. Students sign in with their school e-mail until the places are used.
 5. The teacher orders with **Order licences** on the profile. **Approve** turns the trial into a licence. Classes, accounts and points stay.
 
 Without the form: David presses **New school** and types the name, the addresses, the licence and the e-mail of the first teacher. That teacher signs in with "First time here" and is the school admin, who adds the others. There are no teacher codes any more: a code made a teacher out of any account that had it.
+
+**E-mails the server sends** (`supabase/functions/mail`, table `mails`): approved request, new teacher, reminder 30 and 7 days before the end (school admin and David), new request (David). Each only once, at most 100 a day, so that codes for signing in always have room in the same mailbox. What did not arrive is on the Dashboard.
+
+**From the command line:** `npm run licences` lists all licences; `set`, `renew` and `teacher` change them and only do it with `--yes`. It uses the keys that are already in `.env.setup`.
 
 **Several addresses:** `@school.si` is exactly this ending. `@*.school.si` also takes `@sts.school.si`, `@sg.school.si` and so on. Endings that many schools share (`*.arnes.si`, `*.co.uk`) are refused. A class takes only students with an address of its school.
 

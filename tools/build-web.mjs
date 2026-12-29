@@ -19,7 +19,7 @@ if (url) for (const f of ['app.html', 'school.html', 'admin.html', 'programming.
 rmSync(adm, { recursive: true, force: true }); mkdirSync(adm); for (const f of ['css', 'fonts', 'img/school', 'js/school', 'vendor']) cpSync(out + f, adm + f, { recursive: true }); cpSync(out + 'admin.html', adm + 'index.html');
 rmSync(out + 'admin.html'); for (const f of readdirSync(out + 'js/school')) if (f.startsWith('view-a-')) rmSync(out + 'js/school/' + f);
 // for search machines: one address, the start page
-if (site) { writeFileSync(out + 'school.html', readFileSync(out + 'school.html', 'utf8').replace('</title>', `</title>\n<link rel="canonical" href="${site}">`)); writeFileSync(out + 'robots.txt', `User-agent: *\nAllow: /\nSitemap: ${site}sitemap.xml\n`); writeFileSync(out + 'sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${site}</loc></url></urlset>\n`); }
+if (site) { writeFileSync(out + 'school.html', readFileSync(out + 'school.html', 'utf8').replace('</title>', `</title>\n<link rel="canonical" href="${site}">\n<meta name="google-site-verification" content="_nj5-Lh4XztTT0ljhEJqif_v70yUty0gLUPe2lTeJZE">`)); writeFileSync(out + 'robots.txt', `User-agent: *\nAllow: /\nSitemap: ${site}sitemap.xml\n`); writeFileSync(out + 'sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${site}</loc></url></urlset>\n`); }
 cpSync(out + 'school.html', out + 'index.html');
 const HEAD = `/*
   X-Content-Type-Options: nosniff

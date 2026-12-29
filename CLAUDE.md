@@ -23,7 +23,7 @@ Owner: David Kokelj. Use simple words, short answers and practical steps. While 
 Finished and tested, use as it is: `supabase/` (database, checking function), `tools/` (setup, build, server), `tests/`, `vendor/`, `docs/school/reference/task-mode.patch`.
 
 ## State on 2026-12-29
-- Online: https://robodisce.armctrl.workers.dev (the classroom), administrator at `/admin.html`. `docs/school/PROGRESS.md` has the details. The lines below are from the start of the work.
+- Online: https://robodisce.armctrl.workers.dev (the classroom), administrator: https://robodisce-admin.armctrl.workers.dev. `docs/school/PROGRESS.md` has the details. The lines below are from the start of the work.
 
 ## State on 2026-12-28
 - Done: the simulator, version 1.3.0 (commit e536595).

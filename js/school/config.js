@@ -6,5 +6,7 @@ App.SchoolConfig = {
   "key": "sb_publishable_qYj8320UKQcUVk26tbdopw_fh6symYX",
   "signIn": [
     "email"
-  ]
+  ],
+  "site": "https://robodisce.armctrl.workers.dev/",
+  "mail": true
 };

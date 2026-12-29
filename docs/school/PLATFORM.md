@@ -112,11 +112,11 @@ The first teacher of a school is its **school admin**. This person adds teachers
 
 ## Administrator
 
-Only for David (`ADMIN_EMAIL`), on an own page: `admin.html`. No other page links to it. After the sign-in it asks for a code from an app on the phone, again after 12 hours. After 15 minutes without a touch the page signs out.
+Only for David (`ADMIN_EMAIL`), on an own address: https://robodisce-admin.armctrl.workers.dev (on this computer `admin.html`). The public website does not contain or link it. After the sign-in it asks for a code from an app on the phone, again after 12 hours. After 15 minutes without a touch the page signs out.
 
 - **Dashboard** (`#/a/home`): schools, students, teachers, classes, programs of the last 30 days, money paid this year and not paid. Requests with **Approve** and **Decline**. "Needs attention": licences that end within 30 days or have ended, full schools, unpaid licences, schools without a teacher.
 - **Licences** (`#/a/licences`): all schools with search and filter, **New school**, **Download list** (for Excel).
-- **One school** (`#/a/school/<id>`): addresses; licences with places for students and teachers, days, price, day of payment, invoice number and files (PDF, JPG, PNG up to 3 MB); **Renew** makes the next year; **Write a reminder** opens a finished e-mail; teachers, and who is the school admin; accounts without a class.
+- **One school** (`#/a/school/<id>`): addresses; licences with places for students and teachers, days, price, day of payment, invoice number and files (PDF, JPG, PNG up to 3 MB); **Renew** makes the next year; **Write a reminder** opens a finished e-mail (the server also sends one by itself 30 and 7 days before the end); teachers, and who is the school admin; accounts without a class.
 - **History** (`#/a/history`): who changed what, when, from what to what.
 
 How a licence works: `PROVIDERS.md`. The first picture was `screens/AdminLicences.html`; David asked for the dashboard on 2026-12-28.

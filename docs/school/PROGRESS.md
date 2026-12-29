@@ -38,8 +38,6 @@
 | The website opens with RoboDisce, without ArmCtrl | done. GitHub Pages is unchanged |
 | Safety check | done, below |
 
-Skipped, because each needs David: Cloudflare Access in front of `admin.html`, sign-in with Microsoft, an access key so that Claude can change licences, e-mails sent by the server itself, telling Google about the website.
-
 **Safety check, 2026-12-29.** Read again: all new rules of the database. Tested: students, teachers, other schools and visitors call every new function (`tests/schools.test.mjs`).
 | Found | Now |
 |---|---|
@@ -48,6 +46,17 @@ Skipped, because each needs David: Cloudflare Access in front of `admin.html`, s
 | The code of the phone counted as long as the session lived | Fixed: 12 hours, and the page signs out after 15 minutes without a touch |
 | A deleted account that was still signed in got stuck on "Try again" | Fixed: back to the sign-in page |
 | Missing pages answered 500 | Fixed: 404 |
+
+## 19 "Do all" (David, 2026-12-29)
+| Point | State |
+|---|---|
+| E-mails the server sends by itself | done |
+| Claude can change licences | done without a new key: `npm run licences` |
+| Telling Google about the website | done: Search Console, sitemap, one address for search machines |
+| Cloudflare Access | the administrator has an own address, so that Access can lock all of it. David has to set up Zero Trust (Cloudflare asks for a way to pay, also for the free plan), then Workers > robodisce-admin > Settings > workers.dev > Cloudflare Access |
+| Sign-in with Microsoft | open: needs an own Microsoft account with a card and a phone number. The school's account would need the school's permission |
+
+
 
 ## Compared with the approved pictures (1440 and 390 pixels)
 | Screen | Result |

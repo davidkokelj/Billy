@@ -86,6 +86,8 @@ Still to do with the server:
 - Seats, licences, roles, attempts and times are decided in functions, never in the browser.
 - A wrong class code is counted: 10 tries in 10 minutes.
 - `20261229000000_schools.sql`: school admin (`profiles.manages`, `lead_school()`), `school_*` functions, places for teachers, `edit_assignment`. `admin_teacher_code` and `become_teacher` stay in the database because `tests/db.test.mjs` uses them. Only the administrator can make such a code, the website neither makes nor takes one, and all old codes are switched off.
+- `20261229120000_mail.sql`: triggers write e-mails into `mails`. `supabase/functions/mail` sends them over TLS (port 465). Anybody may call it, because the caller chooses nothing.
+- The page of the administrator is an own Worker (`robodisce-admin`, `wrangler.admin.jsonc`, `dist-admin`). Test on the website: `SITE_URL=https://robodisce.armctrl.workers.dev ADMIN_URL=https://robodisce-admin.armctrl.workers.dev/ node tests/e2e.mjs --cloud`. When Cloudflare Access is on: `npm run serve` and `ADMIN_URL=http://127.0.0.1:8765/admin.html`.
 - The administrator needs the second step: `is_admin()` is false as long as a phone is set up and its code was not typed in this session. The table `admin_log` is written by triggers; nobody can change or delete a line, the website can't even read it except through `admin_history()`.
 - An address counts for the e-mail list and the administrator only when it is confirmed. From Microsoft only with the claim `xms_edov`.
 - An invitation by e-mail must be accepted. A student can leave a class.

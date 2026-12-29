@@ -65,7 +65,7 @@ It works for hours. You can close nothing and do nothing.
 
 ## 5 Try it
 
-1. The last message shows two addresses. Open the one that ends with `/admin.html`: it is only for you, no page links to it. Choose **First time here**, your `ADMIN_EMAIL`, the code from the e-mail. Do this right away.
+1. The last message shows two addresses. Open the one with `-admin`: it is only for you, no page links to it. Choose **First time here**, your `ADMIN_EMAIL`, the code from the e-mail. Do this right away.
    **Second step:** scan the picture with an authenticator app (for example Google Authenticator) and type the code it shows. Write the key under the picture on paper and keep it safe: with it you can set up a new phone. Then choose a password.
 2. **New school:** your school, its e-mail addresses, the e-mail of the first teacher, "Beta, free", 100 students, until 31 August 2027.
 3. In another browser, sign in as that teacher with **First time here**. Create a class, copy the invite link.
