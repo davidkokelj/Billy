@@ -46,7 +46,6 @@ Skipped, because each needs David: Cloudflare Access in front of `admin.html`, s
 | A student could send an order with the own address and became a teacher when David approved it | Fixed: an order adds a teacher only in a school without one, and never an existing account |
 | With several teachers in a class each could throw the others out or delete the class | Fixed: only the school admin changes teachers, only the maker or the school admin deletes |
 | The code of the phone counted as long as the session lived | Fixed: 12 hours, and the page signs out after 15 minutes without a touch |
-| The pages could be shown inside another website | Fixed: `frame-ancestors 'none'` |
 | A deleted account that was still signed in got stuck on "Try again" | Fixed: back to the sign-in page |
 | Missing pages answered 500 | Fixed: 404 |
 
