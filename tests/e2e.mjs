@@ -163,7 +163,7 @@ try {
   });
   await step('E22', 'the teacher opens a task, reads it and changes the text and the day', async () => {
     await go(T, '#/t/home'); if (await T.locator('h1 select').count()) await T.locator('h1 select').selectOption({ label: 'Robotika 3.A' }); await T.getByRole('link', { name: 'Edit: Three parts into the bin' }).click(); await h1(T, 'Edit task'); assert.match(await T.getByLabel('Task', { exact: true }).last().inputValue(), /\w{3}/); assert(await T.getByLabel(/^Points: /).first().isDisabled()); await shot(T, 'edit-task');
-    await T.getByLabel('Name', { exact: true }).fill('Three parts, new'); await btn(T, 'Save').click(); await h1(T, 'Robotika 3.A'); await T.getByRole('link', { name: 'Edit: Three parts, new' }).waitFor(); await go(N, '#/s/tasks'); await text(N, 'Three parts, new'); await text(N, '9/10');
+    await T.getByLabel('Name', { exact: true }).fill('Three parts, new'); await btn(T, 'Save').click(); await h1(T, 'Robotika 3.A'); await T.getByRole('link', { name: 'Edit: Three parts, new' }).waitFor(); await N.goto(S); await N.getByLabel('E-mail').fill(mail('nika')); await N.getByLabel('Password').fill(PASS + '-3'); await btn(N, 'Sign in').click(); await h1(N, /^Hi, /); await go(N, '#/s/tasks'); await text(N, 'Three parts, new'); await text(N, '9/10');
     await go(T, '#/t/new'); const p = T.getByLabel(/^Points: /).first(); await p.fill(''); await p.blur(); assert.equal(await p.inputValue(), '');
   });
   await step('E23', 'the dashboard: price, payment and invoice of a licence', async () => {
@@ -173,7 +173,7 @@ try {
   });
   if (cloud) await step('E24', 'the address of the website opens the classroom, the simulator opens only for a task', async () => {
     const V = await person('visitor'), home = new URL('./', S).href; for (const p of ['', 'app.html', 'programming.html', 'workstation.html', 'app.html?task=x']) { await V.goto(home + p); await V.waitForURL(home); await btn(V, 'First time here').waitFor(); assert.equal(await V.title(), 'RoboDisce'); }
-    const r = await fetch(home); assert.match(r.headers.get('content-security-policy') || '', /frame-ancestors 'none'/); assert.match((await fetch(home + 'admin.html')).headers.get('x-robots-tag') || '', /noindex/); await V.context().close();
+    const r = await fetch(home); assert.match(r.headers.get('content-security-policy') || '', /frame-ancestors 'none'/); assert.match((await fetch(home + 'admin.html')).headers.get('x-robots-tag') || '', /noindex/); assert.equal((await fetch(home + 'nothing-here')).status, 404); await V.context().close();
   });
 } catch (e) { if (!failed) { failed++; console.log('FAIL', e.stack); } } finally {
   const left = []; const tidy = async (what, f) => { try { await f(); } catch (e) { left.push(`${what}: ${e.message}`); } };
