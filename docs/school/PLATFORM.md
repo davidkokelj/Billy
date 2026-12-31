@@ -108,7 +108,7 @@ Opened with the name at the top right: photo, language, ways to sign in, sign ou
 Opened from the list on Home. Name, text, last day and attempts can be changed any time. Points only until somebody has handed in, the minutes of a test only until somebody has started. The teacher's own words count for both languages. An empty field for points stays empty.
 
 ### 12b School (`#/t/school`), only for the school admin
-The first teacher of a school is its **school admin**. This person adds teachers by e-mail (only addresses of the school, as many as the licence has), removes them, chooses who teaches which class (several teachers in one class), and deletes accounts that should not be there. A deleted address can't come back before **Allow again**. When a teacher is removed, the classes go on with another teacher of the school.
+The first teacher of a school is its **school admin**. This person adds teachers by e-mail (only addresses of the school, as many as the licence has), removes them, chooses who teaches which class (several teachers in one class), and deletes accounts that should not be there. A deleted address can't come back before **Allow again**. When a teacher is removed, the classes go on with another teacher of the school. **Make school admin** gives the role to a colleague who has signed in, after a question; the person who had it stays a teacher and the page School closes for them.
 
 ## Administrator
 

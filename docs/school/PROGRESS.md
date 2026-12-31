@@ -37,6 +37,7 @@
 | Label next to the logo, larger text, more movement, no 0 in an empty points field | done |
 | The website opens with RoboDisce, without ArmCtrl | done. GitHub Pages is unchanged |
 | Safety check | done, below |
+| The school admin gives the role to a colleague (2026-12-31) | built: `20261231120000_hand_over.sql`, button on `#/t/school`. Not in the picture of the screen, same style as on the administrator's page. Online after `npm run setup` |
 
 **Safety check, 2026-12-29.** Read again: all new rules of the database. Tested: students, teachers, other schools and visitors call every new function (`tests/schools.test.mjs`).
 | Found | Now |

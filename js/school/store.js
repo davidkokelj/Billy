@@ -79,7 +79,7 @@
     openTask: assignment => rpc('open_assignment', { assignment }), editTask: v => rpc('edit_assignment', v), deleteTask: id => run(() => db().from('assignments').delete().eq('id', id)),
     handedIn: async id => (await run(() => db().from('submissions').select('id').eq('assignment_id', id).limit(1))).length > 0, testStarted: async id => (await run(() => db().from('test_starts').select('student_id').eq('assignment_id', id).limit(1))).length > 0,
     // ---------- the teacher who manages the school ----------
-    schoolPeople: () => rpc('school_people'), addTeacher: async (mail, person) => { await rpc('school_add_teacher', { mail, person }); S.post(); }, dropInvite: mail => rpc('school_drop_invite', { mail }), removeColleague: teacher => rpc('school_remove_teacher', { teacher }),
+    schoolPeople: () => rpc('school_people'), addTeacher: async (mail, person) => { await rpc('school_add_teacher', { mail, person }); S.post(); }, dropInvite: mail => rpc('school_drop_invite', { mail }), removeColleague: teacher => rpc('school_remove_teacher', { teacher }), handOver: teacher => rpc('school_set_lead', { teacher }),
     removeAccountHere: person => rpc('school_remove_student', { person }), unblock: mail => rpc('school_unblock', { mail }), classTeacher: (c, teacher, teaches) => rpc('school_class_teacher', { class: c, teacher, teaches }),
     // ---------- administrator ----------
     schools: () => rpc('admin_overview'), history: () => rpc('admin_history'), saveSchool: (school_name, school) => rpc('admin_save_school', { school_name, school: school || null }), saveLicence: v => rpc('admin_save_licence', v),
