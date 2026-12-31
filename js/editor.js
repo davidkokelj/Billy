@@ -1426,7 +1426,7 @@
   // ==================== parts of the window ====================
   const sideW = v => (v === 'assistant' ? App.clamp(ui.asstW, 260, Math.max(260, (ui.root.clientWidth || 900) - (ui.narrow ? 64 : 300))) : ui.sideW);
   function setSide(v) {
-    if (v === 'assistant' && App.taskId && !App.Auth.can('assistant')) { App.toast('The assistant is off in this task.', 'warn'); return; }
+    if (v === 'assistant' && App.taskId) return;   // RoboDisce has no assistant
     ui.side = v;
     $e('side').hidden = !v; $e('split').hidden = !v || ui.narrow;
     $e('side').style.width = sideW(v) + 'px';
@@ -1567,7 +1567,7 @@
     ['run', 'Run program', 'F9'], ['runfrom', 'Run from the cursor', 'Shift+F9'], ['step', 'Run one step', 'F10'], ['hold', 'Hold program', ''], ['stop', 'Stop program', 'Shift+F5'], ['check', 'Check program', ''],
     ['teach', 'Teach position', ''], ['touchcur', 'Touch up the position under the cursor', ''],
     ['followsub', 'Follow into called programs: on or off', ''],
-    ['explorer', 'Show programs', 'Ctrl+Shift+E'], ['positions', 'Show positions', ''], ['lines', 'Show the line library', 'Ctrl+Shift+L'], ['assistant', 'Show the assistant', 'Ctrl+I'], ['problems', 'Show or hide problems', 'Ctrl+Shift+M'], ['sidebar', 'Show or hide the side bar', 'Ctrl+B'],
+    ['explorer', 'Show programs', 'Ctrl+Shift+E'], ['positions', 'Show positions', ''], ['lines', 'Show the line library', 'Ctrl+Shift+L'], ...(App.taskId ? [] : [['assistant', 'Show the assistant', 'Ctrl+I']]), ['problems', 'Show or hide problems', 'Ctrl+Shift+M'], ['sidebar', 'Show or hide the side bar', 'Ctrl+B'],
   ];
   function nextProblem() {
     const d = cur(), L = d ? [...d.errs.keys()].sort((a, b) => a - b) : [];

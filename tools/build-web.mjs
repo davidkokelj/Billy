@@ -9,6 +9,10 @@ const cfg = existsSync(root + 'js/school/config.js') ? readFileSync(root + 'js/s
 for (const f of existsSync(out + 'tasks') ? readdirSync(out + 'tasks') : []) if (f.startsWith('sample-')) rmSync(out + 'tasks/' + f);   // solutions
 // the address of the website opens the classroom; the simulator opens only for a task (js/school/only-tasks.js). The page of ArmCtrl itself stays on GitHub Pages.
 for (const f of ['app.html', 'programming.html', 'workstation.html']) { const h = readFileSync(out + f, 'utf8'), n = h.replace(/<script /, '<script src="js/school/only-tasks.js"></script>\n<script '); if (n === h) throw new Error(`${f}: no script found.`); writeFileSync(out + f, n); }
+// RoboDisce has no AI (David, 2026-12-31): the assistant of ArmCtrl and its two servers are left out. ArmCtrl on GitHub Pages and for Windows keeps it.
+for (const f of ['js/assistant.js', 'css/assistant.css']) rmSync(out + f);
+for (const f of ['app.html', 'programming.html']) writeFileSync(out + f, readFileSync(out + f, 'utf8').replace(/^.*(js|css)\/assistant\.(js|css).*\r?\n/gm, '').replace(/ https:\/\/(api\.anthropic|generativelanguage\.googleapis)\.com/g, ''));
+for (const f of readdirSync(out, { recursive: true })) if (/\.(html|js|css)$/.test(f) && /api\.anthropic\.com|generativelanguage\.googleapis\.com|assistant\.(js|css)/.test(readFileSync(out + f, 'utf8'))) throw new Error(`${f}: the assistant is still in it.`);
 // the strict rules in the pages stay; only the address of our own server is added, and only in this copy
 if (url) for (const f of ['app.html', 'school.html', 'admin.html', 'programming.html']) if (existsSync(out + f)) {
   const h = readFileSync(out + f, 'utf8'), n = h.replace(/(http-equiv="Content-Security-Policy" content="[^"]*?connect-src [^";]*)/, `$1 ${url}`);

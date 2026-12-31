@@ -73,7 +73,7 @@ The function `check` stops a calculation after 1.2 s. `tools/build-engine.mjs` m
 Still to do with the server:
 - Put the user id into `App.scoped`, because school computers are shared.
 - Set `home` to `school.html#/s/tasks` and `teacherHome` to `school.html#/t/home`. Now both go to `index.html`.
-- Show the assistant when `rules.assistant` is on. Now it is always hidden.
+- No assistant, whatever `rules.assistant` says: RoboDisce has no AI. `tools/build-web.mjs` leaves its files and servers out of the website; ArmCtrl itself keeps it.
 - `rules.editWorkstation` has no effect yet, because `workstation.html` does not know tasks.
 
 ## Database

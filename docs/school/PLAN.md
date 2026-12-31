@@ -24,7 +24,7 @@ For Claude Code. Work through steps 0 to 12 in order. Do not ask David anything.
 | Attempts | 3. Handing in late is allowed and marked "Late" |
 | Teachers | Only with a teacher code from the administrator |
 | Robot names | As they are now |
-| Assistant in tasks | Off |
+| Assistant in tasks | None, RoboDisce has no AI |
 | ArnesAAI, Moodle, Teams, Google Classroom | Not in the beta. "Other classrooms" shows only **Copy link**, no dead buttons |
 
 ---
